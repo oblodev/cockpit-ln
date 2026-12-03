@@ -1,0 +1,23 @@
+# Secrets: echte Zugangsdaten nur lokal in .env
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+
+# Azure Functions (lokale Einstellungen enthalten Connection Strings)
+api/local.settings.json
+
+# Generierte CSV-Dateien des Datengenerators
+generator/output/
+
+# macOS
+.DS_Store
