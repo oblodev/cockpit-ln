@@ -112,19 +112,19 @@ Kurze Begründung der technischen Festlegungen. Neue Entscheidungen werden unten
 
 **Warum:** Die Umsatzsteuer richtet sich beim Versand an Privatkunden in der EU nach dem Lieferland (DE 19 %, AT 20 %, NL 21 %). Nur so lässt sich aus den Bruttopreisen der Marktplätze der richtige Nettoumsatz berechnen. Außerdem entspricht das der Realität: Österreichische Kunden kaufen über amazon.de.
 
-## 19. Gebühren-Annahmen im Datengenerator
+## 19. Gebühren- und Versandannahmen im Datengenerator
 
-**Entscheidung:** Der Generator verwendet folgende vereinfachte Gebühren (Annahmen für eine plausible Demo, ausdrücklich keine echten Tarife):
+**Entscheidung:** Der Generator verwendet folgende vereinfachte Kosten (Annahmen für eine plausible Demo, ausdrücklich keine echten Tarife):
 
-| Marktplatz | Gebühren in der Abrechnung |
-|---|---|
-| Amazon | Verkaufsprovision 15 % vom Bruttopreis, Versandgebühr (Fulfillment) 3,20 € je Stück, 5,60 € bei sperrigen Artikeln (Brotkästen) |
-| Otto | Provision 14 % vom Bruttopreis |
-| bol.com | Provision 15 % vom Bruttopreis, Versandgebühr 2,40 € je Stück, 4,50 € bei sperrigen Artikeln |
+| Marktplatz | Provision (`Commission`, im Settlement) | Versand/Fulfillment |
+|---|---|---|
+| Amazon | 15 % vom Bruttopreis | Fulfillment-Gebühr im Settlement (`FulfillmentFee`): 3,20 € je Stück, 5,60 € bei sperrigen Artikeln |
+| Otto | 14 % vom Bruttopreis | Händlerversand, nicht im Settlement: Paketpauschale je Sendung 4,50 €, 7,90 € bei sperrigen Artikeln (Stammdaten `shipping_rates.csv`, siehe Eintrag 23) |
+| bol.com | 15 % vom Bruttopreis | Fulfillment-Gebühr im Settlement (`FulfillmentFee`): 2,40 € je Stück, 4,50 € bei sperrigen Artikeln |
 
-Bei Retouren erstattet der Marktplatz 80 % der Provision (20 % behält er als Bearbeitungsgebühr). Die Rücksendekosten trägt der Händler: 4,50 € je Retoure, 7,90 € bei sperrigen Artikeln.
+Sperrig sind die Brotkästen (`parcel_class = bulky` in `products.csv`). Bei Retouren erstattet der Marktplatz 80 % der Provision (20 % behält er als Bearbeitungsgebühr). Die Rücksendekosten trägt der Händler: 4,50 € je Retoure, 7,90 € bei sperrigen Artikeln.
 
-**Warum:** Die Größenordnungen liegen im Bereich üblicher Marktplatz-Konditionen, sind aber bewusst einfach gehalten, damit jede Zahl im Dashboard nachvollziehbar bleibt. Alle Werte stehen zentral in `generator/config.py` und lassen sich dort ändern.
+**Warum:** Die Größenordnungen liegen im Bereich üblicher Marktplatz-Konditionen, sind aber bewusst einfach gehalten, damit jede Zahl im Dashboard nachvollziehbar bleibt. Provision und Fulfillment haben im Settlement getrennte `amount_type`-Werte, weil sie in der DB-Formel getrennte Positionen sind (Eintrag 22). Alle Werte stehen zentral in `generator/config.py` und lassen sich dort ändern.
 
 ## 20. Fester Zufalls-Seed im Datengenerator
 
@@ -135,10 +135,22 @@ Bei Retouren erstattet der Marktplatz 80 % der Provision (20 % behält er als Be
 ## 21. Weitere Annahmen im Datengenerator
 
 **Entscheidung:**
-- Bestellungen haben genau eine Position (eine SKU je Bestellnummer). Uhrzeiten liegen zwischen 6 und 23 Uhr Ortszeit, damit das UTC-Datum der Amazon-Zeitstempel immer dem Bestelltag entspricht.
+- Bestellungen haben genau eine Position (eine SKU je Bestellnummer) und gehen als eine Sendung raus. Uhrzeiten liegen zwischen 6 und 23 Uhr Ortszeit, damit das UTC-Datum der Amazon-Zeitstempel immer dem Bestelltag entspricht.
 - Erstattete Retouren mindern den Umsatz im Monat der Retoure (Buchhaltung und Kennzahlen verwenden dieselbe Regel).
 - Amazon-Kampagnen laufen auf amazon.de und erhalten nur deutsche Bestellungen zugerechnet; der Werbeumsatz wird daher mit der USt des Heimatlands des Marktplatzes umgerechnet (Amazon und Otto 19 %, bol.com 21 %).
 - Abrechnungen und Buchhaltung enthalten die richtigen Werte; Duplikate und der Preisausreißer stehen nur im Bestellreport.
 
 **Warum:** Jede dieser Vereinfachungen verhindert, dass ein eingebauter Fehler oder eine Datumsgrenze in einer anderen Prüfung zusätzlich auffällt. So findet jede `qa`-Prüfung in M3 genau den einen vorgesehenen Fehler.
+
+## 22. Erweiterte Deckungsbeitrags-Formel mit eigener Position Versand/Fulfillment
+
+**Entscheidung (Dawid, 03.12.2026):** DB = Umsatz − Einkaufspreis − Marktplatzgebühren − Versand/Fulfillment − Werbekosten − Retourenkosten. Marktplatzgebühren sind die Provision bzw. Verkaufsgebühr. Versand/Fulfillment sind bei Amazon und bol.com die Fulfillment-Gebühren aus dem Settlement, bei Otto die Paketpauschale je Sendung.
+
+**Warum:** In der ursprünglichen Formel fehlten die Versandkosten bei Otto, wo der Händler selbst verschickt. Otto sah dadurch mit rund 45 % DB-Quote viel profitabler aus als Amazon (rund 25 %), obwohl dort nur Kosten fehlten. Mit der eigenen Position werden die Marktplätze fair vergleichbar: Bei Amazon und bol.com steckt der Versand in der Fulfillment-Gebühr, bei Otto in der Paketpauschale. Außerdem sieht man im Dashboard getrennt, was der Marktplatz für den Verkauf und was der Versand kostet.
+
+## 23. Paketpauschale für den Otto-Händlerversand als Stammdaten
+
+**Entscheidung:** Für Otto-Bestellungen gilt eine Paketpauschale je Sendung: 4,50 € für normale Pakete, 7,90 € für sperrige (Brotkästen). Der Generator liefert sie als kleine Stammdaten-Tabelle `shipping_rates.csv` (`marketplace`, `parcel_class`, `shipping_cost_per_parcel`), die Paketklasse je Artikel steht in `products.csv` (`parcel_class`). Eine Bestellung ist eine Sendung. Der Generator rechnet damit keinen DB aus; T-SQL verknüpft später Bestellungen, Artikel und Pauschale.
+
+**Warum:** Beim Händlerversand gibt es keine Marktplatz-Abrechnung über den Versand, die Kosten kommen vom Paketdienst. Eine Pauschale je Paketklasse ist die übliche Vereinfachung im Controlling. Als Stammdaten statt als feste Zahl im SQL-Code lässt sie sich ändern, ohne Code anzufassen, und weitere Marktplätze mit Händlerversand bekommen einfach eine eigene Zeile. Die Werte sind Annahmen, keine echten Tarife.
 

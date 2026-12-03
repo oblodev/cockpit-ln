@@ -12,6 +12,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from generator.config import CAMPAIGNS
 from generator.generate import generate
 
 START, END = pd.Timestamp("2025-12-01"), pd.Timestamp("2026-11-30")
@@ -22,7 +23,7 @@ MOCKUP_NAMES = {
     "Trinkflasche Edelstahl 750 ml", "Trinkflasche Edelstahl 500 ml", "Thermobecher 350 ml", "Salzmühle Keramik",
     "Pfeffermühle Keramik", "Käsemesser-Set 3-teilig", "Brotkasten Bambus", "Brotdose Edelstahl",
 }
-CSV_FILES = ["products", "marketplace_orders", "marketplace_settlements", "inventory_snapshots", "ad_spend",
+CSV_FILES = ["products", "shipping_rates", "marketplace_orders", "marketplace_settlements", "inventory_snapshots", "ad_spend",
              "returns", "accounting_revenue", "sales_plan"]
 
 
@@ -58,6 +59,20 @@ def data(output_dirs) -> dict:
     return d
 
 
+@pytest.fixture(scope="session")
+def marketplace_net(data) -> pd.Series:
+    """Net revenue per (month, marketplace) from cleaned orders minus refunds by return month."""
+    orders, returns = data["orders"], data["returns"]
+    sales = (orders["quantity"] * orders["item_price_gross"] / (1 + orders["ship_country"].map(VAT))).groupby(
+        [orders["day"].dt.strftime("%Y-%m"), orders["marketplace"]]).sum()
+    ret = returns.merge(orders[["order_id", "item_price_gross", "ship_country"]], on="order_id")
+    refunds = (ret["quantity"] * ret["item_price_gross"] / (1 + ret["ship_country"].map(VAT))).groupby(
+        [ret["day"].dt.strftime("%Y-%m"), ret["marketplace"]]).sum()
+    net = sales.sub(refunds, fill_value=0)
+    net.index.names = ["month", "marketplace"]
+    return net
+
+
 # ---------------------------------------------------------------- basics
 
 
@@ -73,8 +88,22 @@ def test_twenty_products_with_master_data(data):
     assert len(products) == 20 and products["sku"].is_unique
     assert MOCKUP_NAMES <= set(products["product_name"])
     assert list(products.columns) == ["sku", "product_name", "product_group", "size", "material",
-                                      "purchase_price_net", "list_price_gross", "lead_time_days"]
+                                      "purchase_price_net", "list_price_gross", "lead_time_days", "parcel_class"]
     assert (products["purchase_price_net"] < products["list_price_gross"] / 1.21).all()
+    bulky = set(products.loc[products["parcel_class"] == "bulky", "sku"])
+    assert bulky == {"BK-BA", "BK-ES"}  # bread boxes are large parcels
+    generic_materials = {"Edelstahl", "Glas", "Kunststoff (BPA-frei)", "Edelstahl/Bambus", "Keramik", "Holz",
+                         "Bambus", "Edelstahl/Holz"}
+    assert set(products["material"]) <= generic_materials  # only generic materials, no brand names
+
+
+def test_otto_parcel_rate_as_master_data(data):
+    rates = data["shipping_rates"]
+    assert list(rates.columns) == ["marketplace", "parcel_class", "shipping_cost_per_parcel"]
+    otto = rates[rates["marketplace"] == "OTTO"].set_index("parcel_class")["shipping_cost_per_parcel"]
+    assert otto.to_dict() == {"standard": 4.50, "bulky": 7.90}
+    assert set(rates["marketplace"]) == {"OTTO"}  # Amazon and bol.com bill fulfilment in the settlement
+    assert set(data["products"]["parcel_class"]) <= set(otto.index)
 
 
 def test_only_allowed_marketplace_country_combinations(data):
@@ -128,6 +157,17 @@ def test_exactly_one_price_outlier(data):
     assert row["order_id"] == expected["order_id"] and row["item_price_gross"] == 1999.00
 
 
+def test_errors_do_not_overlap(data):
+    """Outlier and duplicates lie outside the month/marketplace of the revenue error."""
+    revenue = data["errors"]["revenue_reconciliation"]
+    orders = data["orders_raw"].assign(month=lambda f: f["day"].dt.strftime("%Y-%m"))
+    outlier = orders[orders["order_id"] == data["errors"]["price_outlier"]["order_id"]].iloc[0]
+    assert outlier["marketplace"] != revenue["marketplace"] and outlier["month"] != revenue["month"]
+    dups = orders[orders["order_id"].isin(data["errors"]["duplicates"]["order_ids"])]
+    assert not ((dups["marketplace"] == revenue["marketplace"]) & (dups["month"] == revenue["month"])).any()
+    assert data["errors"]["payout_reconciliation"]["order_id"] != outlier["order_id"]
+
+
 def test_exactly_two_snapshot_gaps(data):
     present = set(data["inventory_snapshots"]["snapshot_date"])
     all_days = set(pd.date_range(START, END).strftime("%Y-%m-%d"))
@@ -161,20 +201,14 @@ def test_exactly_one_order_without_commission(data):
     assert missing[0].startswith("302-")  # an Amazon order
     gross = (orders["quantity"] * orders["item_price_gross"]).round(2).to_numpy()
     assert (per_order["ItemPrice"].round(2).to_numpy() == gross).all()  # payout matches for all clean orders
-    amazon = orders.loc[orders["marketplace"] == "AMAZON", "order_id"]
-    bol = orders.loc[orders["marketplace"] == "BOL", "order_id"]
-    assert per_order.loc[amazon, "FulfillmentFee"].notna().all()
-    assert per_order.loc[bol, "ShippingFee"].notna().all()
+    assert set(order_rows["amount_type"]) == {"ItemPrice", "Commission", "FulfillmentFee"}
+    by_mp = orders.set_index("order_id")["marketplace"]
+    has_fulfilment = per_order["FulfillmentFee"].notna()
+    assert has_fulfilment[by_mp[by_mp.isin(["AMAZON", "BOL"])].index].all()
+    assert not has_fulfilment[by_mp[by_mp == "OTTO"].index].any()  # Otto: seller ships, flat rate per parcel
 
 
-def test_exactly_one_revenue_month_outside_tolerance(data):
-    orders, returns = data["orders"], data["returns"]
-    sales = (orders["quantity"] * orders["item_price_gross"] / (1 + orders["ship_country"].map(VAT))).groupby(
-        [orders["day"].dt.strftime("%Y-%m"), orders["marketplace"]]).sum()
-    ret = returns.merge(orders[["order_id", "item_price_gross", "ship_country"]], on="order_id")
-    refunds = (ret["quantity"] * ret["item_price_gross"] / (1 + ret["ship_country"].map(VAT))).groupby(
-        [ret["day"].dt.strftime("%Y-%m"), ret["marketplace"]]).sum()
-    marketplace_net = sales.sub(refunds, fill_value=0)
+def test_exactly_one_revenue_month_outside_tolerance(data, marketplace_net):
     accounting = data["accounting_revenue"].set_index(["month", "marketplace"])["net_revenue"]
     deviation = accounting / marketplace_net.reindex(accounting.index) - 1
     off = deviation[deviation.abs() > 0.01]
@@ -225,8 +259,10 @@ def test_bread_box_bamboo_rough_margin_negative_only_on_bol(data):
         goods = purchase * (o["quantity"].sum() - r["quantity"].sum())
         write_off = purchase * r.loc[r["condition"] == "damaged", "quantity"].sum()
         fees = -st[st["order_id"].isin(o["order_id"]) & (st["amount_type"] != "ItemPrice")]["amount"].sum()
+        rates = data["shipping_rates"].set_index(["marketplace", "parcel_class"])["shipping_cost_per_parcel"]
+        parcels = len(o) * rates.get((mp, "bulky"), 0.0)  # one parcel per order, Otto only
         ads = data["ad_spend"].query("sku == 'BK-BA' and marketplace == @mp")["spend"].sum()
-        margin = revenue - goods - write_off - fees - r["return_shipping_cost"].sum() - ads
+        margin = revenue - goods - write_off - fees - parcels - r["return_shipping_cost"].sum() - ads
         assert (margin < 0) == expect_negative, (mp, round(margin))
 
 
@@ -249,11 +285,39 @@ def test_overstock_for_two_or_three_skus(data):
     assert (coverage < 30).sum() == 1  # only TF-ES-750
 
 
-def test_thermo_cup_autumn_campaign_acos_too_high(data):
+def test_thermo_cup_autumn_is_the_only_campaign_above_target_acos(data):
     ads = data["ad_spend"]
     camp = ads.groupby(["marketplace", "campaign_name"]).agg(spend=("spend", "sum"), gross=("ad_sales_gross", "sum"))
     camp["ratio"] = camp["spend"] / (camp["gross"] / (1 + camp.index.get_level_values(0).map(AD_VAT)))
-    autumn = camp.loc[("AMAZON", "Thermobecher Herbst"), "ratio"]
-    assert 0.45 <= autumn <= 0.50
-    others = camp.drop(("AMAZON", "Thermobecher Herbst"))["ratio"]
-    assert (others <= 0.25).mean() >= 0.8 and (others <= 0.30).all()
+    above = camp[camp["ratio"] > 0.25]
+    assert list(above.index) == [("AMAZON", "Thermobecher Herbst")]
+    assert 0.45 <= above["ratio"].iloc[0] <= 0.50
+    assert camp.loc[("BOL", "bol Thermobecher"), "ratio"] < 0.25
+    targets = {c.name: c.target_acos for c in CAMPAIGNS}
+    deviation = camp["ratio"] / camp.index.get_level_values(1).map(targets) - 1
+    assert deviation.std() > 0.02 and deviation.abs().max() > 0.04  # realised ACoS scatters around the targets
+
+
+def test_ads_scatter_per_day(data):
+    ads = data["ad_spend"]
+    ctr = ads["clicks"] / ads["impressions"]
+    assert ctr.groupby(ads["campaign_name"]).std().min() > 0
+    daily = ads[ads["ad_sales_gross"] > 0]
+    assert (daily["spend"] / daily["ad_sales_gross"]).std() > 0.05
+
+
+def test_tacos_per_marketplace_between_5_and_10_percent(data, marketplace_net):
+    spend = data["ad_spend"].groupby("marketplace")["spend"].sum()
+    tacos = spend / marketplace_net.groupby(level="marketplace").sum()
+    assert tacos.between(0.05, 0.10).all(), tacos.round(3).to_dict()
+
+
+def test_monthly_net_revenue_between_150_and_200_thousand(marketplace_net):
+    monthly = marketplace_net.groupby(level="month").sum()
+    assert monthly.between(150_000, 200_000).all(), (monthly / 1000).round(1).to_dict()
+
+
+def test_plan_scatters_around_actuals(data, marketplace_net):
+    plan = data["sales_plan"].set_index(["month", "marketplace"])["planned_net_revenue"]
+    above = (marketplace_net.reindex(plan.index) > plan).groupby(level="marketplace").sum()
+    assert above.between(3, 9).all(), above.to_dict()  # some months above, some below plan

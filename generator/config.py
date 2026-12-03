@@ -65,7 +65,7 @@ PRODUCTS: list[Product] = [
     Product("TF-ES-750", "Trinkflasche Edelstahl 750 ml", G_BOTTLE, "750 ml", "Edelstahl", 8.30, 26.99, 21, 22),
     Product("TF-ES-1000", "Trinkflasche Edelstahl 1000 ml", G_BOTTLE, "1000 ml", "Edelstahl", 9.95, 31.99, 21, 10),
     Product("TF-GL-500", "Trinkflasche Glas 500 ml", G_BOTTLE, "500 ml", "Glas", 5.70, 19.99, 28, 9),
-    Product("TF-TR-750", "Trinkflasche Tritan 750 ml", G_BOTTLE, "750 ml", "Tritan", 4.25, 16.99, 28, 14),
+    Product("TF-KU-750", "Trinkflasche Kunststoff 750 ml", G_BOTTLE, "750 ml", "Kunststoff (BPA-frei)", 4.25, 16.99, 28, 14),
     Product("TB-350", "Thermobecher 350 ml", G_CUP, "350 ml", "Edelstahl", 7.30, 24.99, 21, 16),
     Product("TB-450", "Thermobecher 450 ml", G_CUP, "450 ml", "Edelstahl", 8.20, 27.99, 21, 12),
     Product("TB-350-BD", "Thermobecher 350 ml mit Bambusdeckel", G_CUP, "350 ml", "Edelstahl/Bambus", 8.75, 29.99, 28, 8),
@@ -84,11 +84,11 @@ PRODUCTS: list[Product] = [
 ]
 
 # Scales all demand so that net revenue lands at roughly 150-200 k EUR per month.
-DEMAND_SCALE = 1.28
+DEMAND_SCALE = 1.33
 
 # Monthly seasonality per product group (month number -> factor). SEASONALITY_STRENGTH
 # dampens the curves: effective factor = 1 + strength * (factor - 1).
-SEASONALITY_STRENGTH = 0.5
+SEASONALITY_STRENGTH = 0.3
 SEASONALITY = {
     G_BOTTLE: {12: 0.70, 1: 0.75, 2: 0.80, 3: 0.95, 4: 1.10, 5: 1.30, 6: 1.50, 7: 1.55, 8: 1.40, 9: 1.05, 10: 0.85, 11: 0.80},
     G_CUP: {12: 1.70, 1: 1.50, 2: 1.20, 3: 0.90, 4: 0.60, 5: 0.45, 6: 0.40, 7: 0.40, 8: 0.55, 9: 1.00, 10: 1.50, 11: 1.80},
@@ -118,7 +118,11 @@ PRICE_OVERRIDES = {("BK-BA", "BOL"): 39.99}
 COMMISSION_RATE = {"AMAZON": 0.15, "OTTO": 0.14, "BOL": 0.15}
 COMMISSION_REFUND_SHARE = 0.80  # on refunds the marketplace keeps 20 % of the commission
 FULFILLMENT_FEE = {False: 3.20, True: 5.60}  # Amazon, per unit (normal / bulky)
-BOL_SHIPPING_FEE = {False: 2.40, True: 4.50}  # bol.com, per unit (normal / bulky)
+BOL_FULFILLMENT_FEE = {False: 2.40, True: 4.50}  # bol.com, per unit (normal / bulky)
+# Otto: the seller ships the parcels. Flat rate per shipment (= per order), by parcel
+# class; delivered as master data (shipping_rates.csv), not in the settlement.
+PARCEL_CLASS = {False: "standard", True: "bulky"}
+SELLER_SHIPPING_RATES = {"OTTO": {"standard": 4.50, "bulky": 7.90}}
 RETURN_SHIPPING_COST = {False: 4.50, True: 7.90}  # paid by the seller, per return
 SETTLEMENT_PERIOD_DAYS = 14
 
@@ -162,38 +166,55 @@ class Campaign:
     marketplace: str
     skus: tuple[str, ...]
     windows: tuple[tuple[date, date], ...]
-    target_acos: float  # spend / net ad sales the campaign is calibrated to
-    cpc: float  # cost per click
-    attribution_share: float  # share of matching orders attributed to the campaign
+    target_acos: float  # spend / net ad sales the campaign is calibrated to (before noise)
+    cpc: float  # average cost per click
 
+
+# Share of matching orders that a campaign gets attributed (Amazon: German orders only).
+ATTRIBUTION_SHARE = {"AMAZON": 0.45, "OTTO": 0.35, "BOL": 0.35}
+ACOS_CAMPAIGN_FACTOR = (0.95, 1.04)  # per campaign: realised ACoS = target * factor
+ACOS_SKU_SIGMA = 0.05  # per campaign and SKU: log-normal noise on the spend
+SPEND_DAY_SIGMA = 0.35  # per day: log-normal noise on the spend distribution
+CTR_RANGE = (0.0035, 0.0065)  # click-through rate per campaign
+CTR_DAY_SIGMA = 0.25  # per day: log-normal noise on the click-through rate
 
 _FULL_YEAR = ((START, END),)
-_BOTTLES = ("TF-ES-500", "TF-ES-750", "TF-ES-1000", "TF-GL-500", "TF-TR-750")
+_BOTTLES = ("TF-ES-500", "TF-ES-750", "TF-ES-1000", "TF-GL-500", "TF-KU-750")
 _CUPS = ("TB-350", "TB-450", "TB-350-BD")
 _MILLS = ("SM-KE", "PM-KE", "SM-HO", "PM-HO", "MS-ES")
-_XMAS = ((date(2025, 12, 1), date(2025, 12, 24)), (date(2026, 11, 1), END))
+_BREAD = ("BK-BA", "BK-ES", "BD-ES", "BD-BA")
+_CHEESE = ("KM-3", "KM-4-ES", "KM-4-HG")
+_XMAS = ((START, date(2025, 12, 24)), (date(2026, 11, 1), END))
+_NO_XMAS = ((date(2025, 12, 25), date(2026, 10, 31)),)
 
 CAMPAIGNS: list[Campaign] = [
-    Campaign("Trinkflaschen Sommer", "AMAZON", _BOTTLES, ((date(2026, 4, 1), date(2026, 8, 31)),), 0.18, 0.62, 0.30),
-    Campaign("Trinkflaschen Basis", "AMAZON", _BOTTLES,
-             ((START, date(2026, 3, 31)), (date(2026, 9, 1), END)), 0.21, 0.55, 0.30),
-    Campaign("Thermobecher Winter", "AMAZON", _CUPS, ((START, date(2026, 2, 28)),), 0.22, 0.70, 0.30),
-    Campaign("Thermobecher Herbst", "AMAZON", _CUPS, ((date(2026, 9, 1), END),), 0.475, 1.10, 0.30),  # insight 3
-    Campaign("Mühlen Weihnachten", "AMAZON", _MILLS, _XMAS, 0.16, 0.58, 0.30),
-    Campaign("Brotkasten und Brotdosen", "AMAZON", ("BK-BA", "BK-ES", "BD-ES", "BD-BA"), _FULL_YEAR, 0.20, 0.65, 0.30),
-    Campaign("Käsemesser Geschenk", "AMAZON", ("KM-3", "KM-4-ES", "KM-4-HG"), _XMAS, 0.14, 0.52, 0.30),
-    Campaign("Otto Trinkflaschen", "OTTO", ("TF-ES-500", "TF-ES-750"), _FULL_YEAR, 0.19, 0.45, 0.20),
-    Campaign("Otto Küche Weihnachten", "OTTO", ("SM-KE", "PM-KE", "KM-3"), _XMAS, 0.23, 0.48, 0.20),
-    Campaign("bol Brotkasten", "BOL", ("BK-BA", "BD-ES"), _FULL_YEAR, 0.21, 0.40, 0.30),
-    Campaign("bol Thermobecher", "BOL", ("TB-350", "TB-450"),
-             ((START, date(2026, 2, 28)), (date(2026, 9, 1), END)), 0.27, 0.45, 0.30),
-    Campaign("bol Trinkflaschen", "BOL", ("TF-ES-750", "TF-TR-750"), ((date(2026, 4, 1), date(2026, 9, 30)),), 0.24, 0.42, 0.30),
+    Campaign("Trinkflaschen Sommer", "AMAZON", _BOTTLES, ((date(2026, 4, 1), date(2026, 8, 31)),), 0.18, 0.62),
+    Campaign("Trinkflaschen Basis", "AMAZON", _BOTTLES, ((START, date(2026, 3, 31)), (date(2026, 9, 1), END)), 0.21, 0.55),
+    Campaign("Thermobecher Winter", "AMAZON", _CUPS, ((START, date(2026, 2, 28)),), 0.21, 0.70),
+    Campaign("Thermobecher Basis", "AMAZON", _CUPS, ((date(2026, 3, 1), date(2026, 8, 31)),), 0.19, 0.60),
+    Campaign("Thermobecher Herbst", "AMAZON", _CUPS, ((date(2026, 9, 1), END),), 0.48, 1.10),  # insight 3
+    Campaign("Mühlen Weihnachten", "AMAZON", _MILLS, _XMAS, 0.16, 0.58),
+    Campaign("Mühlen Basis", "AMAZON", _MILLS, _NO_XMAS, 0.20, 0.50),
+    Campaign("Brotkasten und Brotdosen", "AMAZON", _BREAD, _FULL_YEAR, 0.20, 0.65),
+    Campaign("Käsemesser Geschenk", "AMAZON", _CHEESE, _XMAS, 0.14, 0.52),
+    Campaign("Käsemesser Basis", "AMAZON", _CHEESE, _NO_XMAS, 0.19, 0.48),
+    Campaign("Otto Trinkflaschen", "OTTO", _BOTTLES, _FULL_YEAR, 0.19, 0.45),
+    Campaign("Otto Thermobecher", "OTTO", _CUPS, _FULL_YEAR, 0.21, 0.47),
+    Campaign("Otto Küche", "OTTO", _MILLS + _CHEESE, _FULL_YEAR, 0.20, 0.44),
+    Campaign("Otto Brot", "OTTO", _BREAD, _FULL_YEAR, 0.18, 0.46),
+    Campaign("bol Trinkflaschen", "BOL", _BOTTLES, _FULL_YEAR, 0.20, 0.42),
+    Campaign("bol Thermobecher", "BOL", _CUPS, ((START, date(2026, 2, 28)), (date(2026, 9, 1), END)), 0.21, 0.45),
+    Campaign("bol Küche", "BOL", _MILLS + _CHEESE, _FULL_YEAR, 0.19, 0.40),
+    Campaign("bol Brotkasten", "BOL", _BREAD, _FULL_YEAR, 0.21, 0.40),
 ]
 
 # Sales plan: expected revenue from the demand model times an ambition factor,
-# planned contribution margin as a share of planned revenue.
-PLAN_FACTOR = {"AMAZON": 1.03, "OTTO": 1.05, "BOL": 1.02}
-PLAN_MARGIN = {"AMAZON": 0.26, "OTTO": 0.46, "BOL": 0.28}
+# planned contribution margin as a share of planned revenue. The plan was made
+# month by month, so each month gets its own random deviation (PLAN_NOISE).
+PLAN_FACTOR = {"AMAZON": 1.01, "OTTO": 1.01, "BOL": 1.01}
+PLAN_MARGIN = {"AMAZON": 0.21, "OTTO": 0.19, "BOL": 0.21}
+PLAN_NOISE = 0.04
+PLAN_MARGIN_NOISE = 0.03
 ACCOUNTING_NOISE = 0.003  # accounting differs from the marketplace data by at most +-0.3 %
 
 # Deliberately injected data errors (for the qa views in milestone 3).
@@ -201,5 +222,7 @@ ERR_REVENUE_MONTH = ("OTTO", "2026-08", -0.04)
 ERR_INVENTORY_LOSS = ("PM-KE", date(2026, 9, 17), 40)
 ERR_SNAPSHOT_GAPS = (date(2026, 3, 14), date(2026, 7, 22))
 ERR_DUPLICATE_COUNT = 3
-ERR_OUTLIER = ("TF-GL-500", "OTTO", 1999.00)  # 1999 instead of 19.99
+# 1999 instead of 19.99: (sku, marketplace, delivery country, month, wrong price);
+# deliberately in another month and marketplace than ERR_REVENUE_MONTH.
+ERR_OUTLIER = ("TF-GL-500", "AMAZON", "DE", "2026-03", 1999.00)
 ERR_STALE_SOURCE = ("BOL", date(2026, 11, 27))  # bol.com ad data ends 3 days early

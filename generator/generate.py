@@ -118,8 +118,16 @@ def build_products() -> pd.DataFrame:
             "purchase_price_net": [p.purchase_price_net for p in C.PRODUCTS],
             "list_price_gross": [p.list_price_gross for p in C.PRODUCTS],
             "lead_time_days": [p.lead_time_days for p in C.PRODUCTS],
+            "parcel_class": [C.PARCEL_CLASS[p.bulky] for p in C.PRODUCTS],
         }
     )
+
+
+def build_shipping_rates() -> pd.DataFrame:
+    """Flat shipping cost per shipment for marketplaces where the seller ships (master data)."""
+    rows = [(mp, parcel_class, cost) for mp, rates in C.SELLER_SHIPPING_RATES.items()
+            for parcel_class, cost in rates.items()]
+    return pd.DataFrame(rows, columns=["marketplace", "parcel_class", "shipping_cost_per_parcel"])
 
 
 def build_orders(rng: np.random.Generator, days: pd.DatetimeIndex) -> pd.DataFrame:
@@ -221,9 +229,9 @@ def build_settlements(orders: pd.DataFrame, returns: pd.DataFrame) -> pd.DataFra
     parts.append(pd.DataFrame({k: (v[amazon] if isinstance(v, pd.Series) else v) for k, v in base.items()}
                               | {"amount_type": "FulfillmentFee", "amount": -fba[amazon]}))
     bol = (orders["marketplace"] == "BOL").to_numpy()
-    ship = money(orders["quantity"] * np.where(bulky, C.BOL_SHIPPING_FEE[True], C.BOL_SHIPPING_FEE[False]))
+    bol_fee = money(orders["quantity"] * np.where(bulky, C.BOL_FULFILLMENT_FEE[True], C.BOL_FULFILLMENT_FEE[False]))
     parts.append(pd.DataFrame({k: (v[bol] if isinstance(v, pd.Series) else v) for k, v in base.items()}
-                              | {"amount_type": "ShippingFee", "amount": -ship[bol]}))
+                              | {"amount_type": "FulfillmentFee", "amount": -bol_fee[bol]}))
 
     refund_gross = returns["ret_quantity"] * returns["item_price_gross"]
     refund_rate = returns["marketplace"].map(C.COMMISSION_RATE)
@@ -235,7 +243,7 @@ def build_settlements(orders: pd.DataFrame, returns: pd.DataFrame) -> pd.DataFra
 
     st = pd.concat(parts, ignore_index=True)
     type_order = {"Order": 0, "Refund": 1}
-    amount_order = {"ItemPrice": 0, "Commission": 1, "FulfillmentFee": 2, "ShippingFee": 3}
+    amount_order = {"ItemPrice": 0, "Commission": 1, "FulfillmentFee": 2}
     st["_t"] = st["transaction_type"].map(type_order)
     st["_a"] = st["amount_type"].map(amount_order)
     st = st.sort_values(["posted_day", "marketplace", "order_id", "_t", "_a"], kind="stable").reset_index(drop=True)
@@ -318,8 +326,7 @@ def build_ad_spend(rng: np.random.Generator, days: pd.DatetimeIndex, orders: pd.
     eligible["u"] = u[eligible.index]
     matched = eligible.merge(cd, left_on=["marketplace", "sku", "order_day"],
                              right_on=["marketplace", "sku", "report_day"])
-    share = matched["campaign_name"].map({c.name: c.attribution_share for c in C.CAMPAIGNS})
-    attributed = matched[matched["u"] < share]
+    attributed = matched[matched["u"] < matched["marketplace"].map(C.ATTRIBUTION_SHARE)]
     attributed = attributed.assign(gross=attributed["quantity"] * attributed["item_price_gross"])
     sales = attributed.groupby(["campaign_name", "sku", "report_day"], as_index=False)["gross"].sum()
     cd = cd.merge(sales, on=["campaign_name", "sku", "report_day"], how="left").fillna({"gross": 0.0})
@@ -332,19 +339,24 @@ def build_ad_spend(rng: np.random.Generator, days: pd.DatetimeIndex, orders: pd.
     cd["weight"] = [
         lam[(day - pd.Timestamp(C.START)).days, PRODUCT_INDEX[sku], channel_of[mp]].sum()
         for mp, sku, day in zip(cd["marketplace"], cd["sku"], cd["report_day"])
-    ] * rng.lognormal(0.0, 0.35, size=len(cd))
+    ] * rng.lognormal(0.0, C.SPEND_DAY_SIGMA, size=len(cd))
     campaigns = {c.name: c for c in C.CAMPAIGNS}
+    # Realised ACoS scatters around the target: per campaign and per campaign/SKU.
+    campaign_factor = {c.name: rng.uniform(*C.ACOS_CAMPAIGN_FACTOR) for c in C.CAMPAIGNS}
+    campaign_ctr = {c.name: rng.uniform(*C.CTR_RANGE) for c in C.CAMPAIGNS}
     spend = np.zeros(len(cd))
     for (name, sku), idx in cd.groupby(["campaign_name", "sku"]).groups.items():
         camp = campaigns[name]
         vat = C.VAT[C.AD_HOME_COUNTRY[camp.marketplace]]
-        total = camp.target_acos * cd.loc[idx, "gross"].sum() / (1 + vat)
+        acos = camp.target_acos * campaign_factor[name] * rng.lognormal(0.0, C.ACOS_SKU_SIGMA)
+        total = acos * cd.loc[idx, "gross"].sum() / (1 + vat)
         weights = cd.loc[idx, "weight"].to_numpy()
         spend[cd.index.get_indexer(idx)] = total * weights / weights.sum()
     cd["spend"] = money(spend)
     cpc = cd["campaign_name"].map({c.name: c.cpc for c in C.CAMPAIGNS}).to_numpy()
     cd["clicks"] = np.maximum(1, np.round(cd["spend"] / (cpc * rng.uniform(0.85, 1.15, size=len(cd))))).astype(int)
-    cd["impressions"] = np.round(cd["clicks"] / rng.uniform(0.0025, 0.006, size=len(cd))).astype(int)
+    ctr = cd["campaign_name"].map(campaign_ctr).to_numpy() * rng.lognormal(0.0, C.CTR_DAY_SIGMA, size=len(cd))
+    cd["impressions"] = np.round(cd["clicks"] / ctr).astype(int)
     cd["ad_sales_gross"] = money(cd["gross"])
 
     stale_mp, stale_last = C.ERR_STALE_SOURCE  # injected error: source not up to date
@@ -372,8 +384,12 @@ def build_accounting(rng: np.random.Generator, orders: pd.DataFrame, returns: pd
     return acc
 
 
-def build_sales_plan(days: pd.DatetimeIndex) -> pd.DataFrame:
-    """Plan = expected revenue of the demand model times an ambition factor (no actuals used)."""
+def build_sales_plan(rng: np.random.Generator, days: pd.DatetimeIndex) -> pd.DataFrame:
+    """Plan = expected revenue of the demand model times an ambition factor (no actuals used).
+
+    Each month and marketplace gets its own random plan deviation, so the actuals
+    are above plan in some months and below in others.
+    """
     lam = expected_units(days)
     vat = np.array([C.VAT[country] for _, country in C.CHANNELS])
     net = lam * daily_prices(days) / (1 + vat)[None, None, :] * (1 - return_rates())[None, :, :]
@@ -383,9 +399,12 @@ def build_sales_plan(days: pd.DatetimeIndex) -> pd.DataFrame:
     frame["month"] = days.strftime("%Y-%m")
     monthly = frame.groupby("month")[MARKETPLACES].sum()
     plan = monthly.stack().rename("expected").reset_index().rename(columns={"level_1": "marketplace"})
-    plan["planned_net_revenue"] = np.round(plan["expected"] * plan["marketplace"].map(C.PLAN_FACTOR), -2)
+    plan_noise = rng.normal(0.0, C.PLAN_NOISE, size=len(plan))
+    margin_noise = rng.normal(0.0, C.PLAN_MARGIN_NOISE, size=len(plan))
+    plan["planned_net_revenue"] = np.round(
+        plan["expected"] * plan["marketplace"].map(C.PLAN_FACTOR) * (1 + plan_noise), -2)
     plan["planned_contribution_margin"] = np.round(
-        plan["planned_net_revenue"] * plan["marketplace"].map(C.PLAN_MARGIN), -2)
+        plan["planned_net_revenue"] * plan["marketplace"].map(C.PLAN_MARGIN) * (1 + margin_noise), -2)
     return plan[["month", "marketplace", "planned_net_revenue", "planned_contribution_margin"]]
 
 
@@ -397,25 +416,31 @@ def pick_special_orders(rng: np.random.Generator, orders: pd.DataFrame, returns:
     returned = set(returns["order_id"])
     free = orders[~orders["order_id"].isin(returned)]
 
-    out_sku, out_mp, _ = C.ERR_OUTLIER
+    out_sku, out_mp, out_country, out_month, _ = C.ERR_OUTLIER
     list_price = C.PRODUCTS[PRODUCT_INDEX[out_sku]].list_price_gross
-    cand = free[(free["sku"] == out_sku) & (free["marketplace"] == out_mp) & (free["quantity"] == 1)
+    cand = free[(free["sku"] == out_sku) & (free["marketplace"] == out_mp) & (free["ship_country"] == out_country)
+                & (free["order_day"].dt.strftime("%Y-%m") == out_month) & (free["quantity"] == 1)
                 & np.isclose(free["item_price_gross"], list_price)]
     outlier = cand["order_id"].iloc[rng.integers(len(cand))]
 
     cand = free[(free["marketplace"] == "AMAZON") & (free["quantity"] == 1) & (free["order_id"] != outlier)]
     missing_fee = cand["order_id"].iloc[rng.integers(len(cand))]
 
+    # Duplicates stay out of the cells of the revenue error and the outlier, so errors do not overlap.
+    month = orders["order_day"].dt.strftime("%Y-%m")
+    rev_mp, rev_month, _ = C.ERR_REVENUE_MONTH
+    busy = ((orders["marketplace"] == rev_mp) & (month == rev_month)) | (
+        (orders["marketplace"] == out_mp) & (month == out_month))
     duplicates = []
     for mp in MARKETPLACES:
-        cand = orders[(orders["marketplace"] == mp) & ~orders["order_id"].isin([outlier, missing_fee])]
+        cand = orders[(orders["marketplace"] == mp) & ~busy & ~orders["order_id"].isin([outlier, missing_fee])]
         duplicates.append(cand["order_id"].iloc[rng.integers(len(cand))])
     return {"outlier": outlier, "missing_fee": missing_fee, "duplicates": duplicates[: C.ERR_DUPLICATE_COUNT]}
 
 
 def inject_order_errors(orders: pd.DataFrame, special: dict) -> pd.DataFrame:
     raw = orders.copy()
-    raw.loc[raw["order_id"] == special["outlier"], "item_price_gross"] = C.ERR_OUTLIER[2]
+    raw.loc[raw["order_id"] == special["outlier"], "item_price_gross"] = C.ERR_OUTLIER[-1]
     dup_rows = raw[raw["order_id"].isin(special["duplicates"])]
     raw = pd.concat([raw, dup_rows]).sort_index(kind="stable").reset_index(drop=True)
     return raw
@@ -450,7 +475,7 @@ def generate(output_dir: Path = DEFAULT_OUTPUT_DIR) -> dict[str, int]:
     inventory = build_inventory(rng, days, orders, returns)
     ads = build_ad_spend(rng, days, orders)
     accounting = build_accounting(rng, orders, returns)
-    plan = build_sales_plan(days)
+    plan = build_sales_plan(rng, days)
 
     special = pick_special_orders(rng, orders, returns)
     raw_orders = inject_order_errors(orders, special)
@@ -458,6 +483,7 @@ def generate(output_dir: Path = DEFAULT_OUTPUT_DIR) -> dict[str, int]:
 
     files = {
         "products": products,
+        "shipping_rates": build_shipping_rates(),
         "marketplace_orders": raw_orders[["order_id", "order_date", "marketplace", "ship_country", "sku",
                                           "quantity", "item_price_gross", "currency"]],
         "marketplace_settlements": settlements.assign(posted_date=iso(settlements["posted_day"]))[
@@ -484,7 +510,7 @@ def generate(output_dir: Path = DEFAULT_OUTPUT_DIR) -> dict[str, int]:
 
 
 def build_error_manifest(special: dict, missing_amount: float) -> dict:
-    out_sku, out_mp, out_price = C.ERR_OUTLIER
+    out_sku, out_mp, out_country, out_month, out_price = C.ERR_OUTLIER
     loss_sku, loss_day, loss_units = C.ERR_INVENTORY_LOSS
     rev_mp, rev_month, rev_dev = C.ERR_REVENUE_MONTH
     stale_mp, stale_last = C.ERR_STALE_SOURCE
@@ -504,7 +530,8 @@ def build_error_manifest(special: dict, missing_amount: float) -> dict:
             {"check": "snapshot_gaps", "source": "inventory_snapshots",
              "dates": [d.isoformat() for d in C.ERR_SNAPSHOT_GAPS], "expected_findings": len(C.ERR_SNAPSHOT_GAPS)},
             {"check": "price_outlier", "source": "marketplace_orders", "order_id": special["outlier"],
-             "marketplace": out_mp, "sku": out_sku, "item_price_gross": out_price,
+             "marketplace": out_mp, "ship_country": out_country, "month": out_month, "sku": out_sku,
+             "item_price_gross": out_price,
              "correct_price": C.PRODUCTS[PRODUCT_INDEX[out_sku]].list_price_gross, "expected_findings": 1},
             {"check": "freshness", "source": "ad_spend", "marketplace": stale_mp, "last_date": stale_last.isoformat(),
              "days_behind": (C.END - stale_last).days, "expected_findings": 1},

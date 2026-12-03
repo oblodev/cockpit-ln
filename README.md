@@ -66,7 +66,7 @@ TODO
    uv sync
    uv run pytest
    ```
-6. **Synthetische Testdaten erzeugen:** Schreibt die Rohdaten des fiktiven Shops (Bestellungen, Abrechnungen, Lager, Werbung, Retouren, Buchhaltung, Plan) als CSV nach `generator/output/`, inklusive bewusst eingebauter Datenfehler (`injected_errors.json`). Fester Zufalls-Seed: Jeder Lauf erzeugt exakt dieselben Daten.
+6. **Synthetische Testdaten erzeugen:** Schreibt die Rohdaten des fiktiven Shops (Stammdaten mit Versandpauschalen, Bestellungen, Abrechnungen, Lager, Werbung, Retouren, Buchhaltung, Plan) als CSV nach `generator/output/`, inklusive bewusst eingebauter Datenfehler (`injected_errors.json`). Fester Zufalls-Seed: Jeder Lauf erzeugt exakt dieselben Daten.
    ```bash
    uv run python -m generator
    ```
