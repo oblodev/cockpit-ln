@@ -66,6 +66,10 @@ TODO
    uv sync
    uv run pytest
    ```
+6. **Synthetische Testdaten erzeugen:** Schreibt die Rohdaten des fiktiven Shops (Bestellungen, Abrechnungen, Lager, Werbung, Retouren, Buchhaltung, Plan) als CSV nach `generator/output/`, inklusive bewusst eingebauter Datenfehler (`injected_errors.json`). Fester Zufalls-Seed: Jeder Lauf erzeugt exakt dieselben Daten.
+   ```bash
+   uv run python -m generator
+   ```
 
 **Datenbank stoppen:** `./scripts/db-stop.sh` statt `docker compose stop`. Das Skript fährt SQL Server per T-SQL-Befehl `SHUTDOWN` sauber herunter; `docker compose stop` würde SQL Server in diesem Container hart beenden, und beim nächsten Start müsste die Datenbank erst wiederhergestellt werden.
 

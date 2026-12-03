@@ -99,3 +99,46 @@ Kurze Begründung der technischen Festlegungen. Neue Entscheidungen werden unten
 **Entscheidung:** Die Verbindung ist immer verschlüsselt (`Encrypt=yes`). Ob dem Server-Zertifikat ungeprüft vertraut wird, steuert die Umgebungsvariable `DB_TRUST_SERVER_CERTIFICATE`: lokal `yes`, Standardwert `no`.
 
 **Warum:** Der lokale Docker-Container hat nur ein selbstsigniertes Zertifikat, das der ODBC Driver 18 sonst ablehnt. Azure SQL hat dagegen ein echtes Zertifikat, und dort soll es auch geprüft werden, sonst wäre die Verbindung anfällig für einen untergeschobenen Server. Weil der Standard `no` ist, ist die sichere Einstellung automatisch aktiv, wenn die Variable vergessen wird; gelockert wird nur bewusst und nur lokal.
+
+## 17. Neues Schema `core` für bereinigte Fakten
+
+**Entscheidung:** Zu den Schemas `stg`, `dim`, `etl`, `rpt` und `qa` kommt `core` (Entscheidung von Dawid). Die Stored Procedures in `etl` schreiben die bereinigten Bewegungsdaten (Bestellungen, Retouren, Abrechnungen, Lager, Werbung) nach `core`, die Stammdaten nach `dim`.
+
+**Warum:** In `stg` liegen die Daten so, wie die Marktplätze sie liefern: brutto, mit unterschiedlichen Datumsformaten, Duplikaten und Fehlern. Würden die Kennzahlen-Views direkt darauf rechnen, müsste jede View dieselbe Bereinigung wiederholen. `core` ist die eine bereinigte Grundlage (netto, einheitliches Datum, ohne Duplikate), auf der alle `rpt`-Views aufbauen. Die `qa`-Prüfungen schauen bewusst auf `stg`, um die Fehler in den Rohdaten zu finden, und für Abgleiche zwischen Quellen auf `core`.
+
+## 18. Land = Lieferland
+
+**Entscheidung:** Das Land einer Bestellung ist das Land, in das geliefert wird (`ship_country`), nicht der Marktplatz. Erlaubt sind: Amazon (amazon.de) nach DE und AT, Amazon (amazon.nl) nach NL, Otto nach DE, bol.com nach NL. Es gibt keine eigene Amazon-Site für Österreich.
+
+**Warum:** Die Umsatzsteuer richtet sich beim Versand an Privatkunden in der EU nach dem Lieferland (DE 19 %, AT 20 %, NL 21 %). Nur so lässt sich aus den Bruttopreisen der Marktplätze der richtige Nettoumsatz berechnen. Außerdem entspricht das der Realität: Österreichische Kunden kaufen über amazon.de.
+
+## 19. Gebühren-Annahmen im Datengenerator
+
+**Entscheidung:** Der Generator verwendet folgende vereinfachte Gebühren (Annahmen für eine plausible Demo, ausdrücklich keine echten Tarife):
+
+| Marktplatz | Gebühren in der Abrechnung |
+|---|---|
+| Amazon | Verkaufsprovision 15 % vom Bruttopreis, Versandgebühr (Fulfillment) 3,20 € je Stück, 5,60 € bei sperrigen Artikeln (Brotkästen) |
+| Otto | Provision 14 % vom Bruttopreis |
+| bol.com | Provision 15 % vom Bruttopreis, Versandgebühr 2,40 € je Stück, 4,50 € bei sperrigen Artikeln |
+
+Bei Retouren erstattet der Marktplatz 80 % der Provision (20 % behält er als Bearbeitungsgebühr). Die Rücksendekosten trägt der Händler: 4,50 € je Retoure, 7,90 € bei sperrigen Artikeln.
+
+**Warum:** Die Größenordnungen liegen im Bereich üblicher Marktplatz-Konditionen, sind aber bewusst einfach gehalten, damit jede Zahl im Dashboard nachvollziehbar bleibt. Alle Werte stehen zentral in `generator/config.py` und lassen sich dort ändern.
+
+## 20. Fester Zufalls-Seed im Datengenerator
+
+**Entscheidung:** Der Generator nutzt einen festen Seed (`SEED = 42` in `generator/config.py`). Jeder Lauf erzeugt Byte für Byte dieselben Dateien.
+
+**Warum:** Die eingebauten Erkenntnisse und Datenfehler müssen bei jedem Lauf genau gleich herauskommen, sonst würden Tests und Dashboard-Texte („Retourenquote 30 %“) mal stimmen und mal nicht. Wer das Repo klont, bekommt dieselben Zahlen wie im Screenshot. Ein Test prüft das, indem er den Generator zweimal laufen lässt und die Dateien vergleicht.
+
+## 21. Weitere Annahmen im Datengenerator
+
+**Entscheidung:**
+- Bestellungen haben genau eine Position (eine SKU je Bestellnummer). Uhrzeiten liegen zwischen 6 und 23 Uhr Ortszeit, damit das UTC-Datum der Amazon-Zeitstempel immer dem Bestelltag entspricht.
+- Erstattete Retouren mindern den Umsatz im Monat der Retoure (Buchhaltung und Kennzahlen verwenden dieselbe Regel).
+- Amazon-Kampagnen laufen auf amazon.de und erhalten nur deutsche Bestellungen zugerechnet; der Werbeumsatz wird daher mit der USt des Heimatlands des Marktplatzes umgerechnet (Amazon und Otto 19 %, bol.com 21 %).
+- Abrechnungen und Buchhaltung enthalten die richtigen Werte; Duplikate und der Preisausreißer stehen nur im Bestellreport.
+
+**Warum:** Jede dieser Vereinfachungen verhindert, dass ein eingebauter Fehler oder eine Datumsgrenze in einer anderen Prüfung zusätzlich auffällt. So findet jede `qa`-Prüfung in M3 genau den einen vorgesehenen Fehler.
+
