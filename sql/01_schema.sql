@@ -12,6 +12,16 @@ GO
 USE DatenCockpit;
 GO
 
+-- Recovery model SIMPLE for the local database: locally there are no log backups,
+-- and in FULL mode the transaction log is only truncated by a log backup, so the
+-- log file would grow without limit with every data load.
+-- Azure SQL Database manages recovery and backups itself (SET RECOVERY is not
+-- supported there), hence the check for EngineEdition 5 (= Azure SQL Database).
+IF CAST(SERVERPROPERTY('EngineEdition') AS int) <> 5
+   AND (SELECT recovery_model_desc FROM sys.databases WHERE name = N'DatenCockpit') <> N'SIMPLE'
+    ALTER DATABASE DatenCockpit SET RECOVERY SIMPLE;
+GO
+
 -- CREATE SCHEMA must be the only statement in its batch,
 -- therefore it is wrapped in EXEC to allow the IF check.
 

@@ -57,4 +57,6 @@ TODO
    ```
 4. **ODBC-Treiber:** Für die Python-Teile wird der Microsoft ODBC Driver 18 for SQL Server benötigt. TODO: Installationsanleitung folgt.
 
-Datenbank stoppen: `docker compose stop`. Komplett zurücksetzen, inklusive aller Daten: `docker compose down -v`.
+**Datenbank stoppen:** `./scripts/db-stop.sh` statt `docker compose stop`. Das Skript fährt SQL Server per T-SQL-Befehl `SHUTDOWN` sauber herunter; `docker compose stop` würde SQL Server in diesem Container hart beenden, und beim nächsten Start müsste die Datenbank erst wiederhergestellt werden.
+
+Komplett zurücksetzen, inklusive aller Daten: `docker compose down -v`.

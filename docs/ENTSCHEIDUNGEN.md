@@ -69,3 +69,15 @@ Kurze Begründung der technischen Festlegungen. Neue Entscheidungen werden unten
 **Entscheidung:** `docker-compose.yml` setzt ganz oben `name: daten-cockpit`.
 
 **Warum:** Ohne diese Zeile benennt Docker Compose Volume und Netzwerk nach dem Ordner, in dem das Repo liegt (z. B. `cockpit_mssql-data`). Wer das Repo in einen anderen Ordner klont, bekäme andere Namen und würde die vorhandene Datenbank nicht wiederfinden. Mit festem Projektnamen heißen sie immer `daten-cockpit_mssql-data` und `daten-cockpit_default`, egal wo das Repo liegt.
+
+## 12. Sauberes Herunterfahren per `SHUTDOWN` statt `docker compose stop`
+
+**Entscheidung:** Die Datenbank wird mit `scripts/db-stop.sh` gestoppt. Das Skript schickt SQL Server den T-SQL-Befehl `SHUTDOWN`, wartet, bis der Container beendet ist, und meldet den Zustand dann mit `docker compose stop` an Compose.
+
+**Warum:** `docker compose stop` schickt das Signal SIGTERM an den ersten Prozess im Container. Das ist hier das Startskript `launch_sqlservr.sh`, und es reicht das Signal unter Rosetta nicht an SQL Server weiter. Docker beendet SQL Server deshalb nach der Wartezeit hart (SIGKILL, Exit-Code 137), und beim nächsten Start muss SQL Server die Datenbank erst wiederherstellen (im Log: „transactions rolled forward“). Eine längere Wartezeit ändert daran nichts. `SHUTDOWN` schreibt dagegen in jeder Datenbank einen Checkpoint und beendet SQL Server geordnet; beim nächsten Start ist keine Wiederherstellung nötig.
+
+## 13. Recovery-Modell SIMPLE für die lokale Datenbank
+
+**Entscheidung:** `sql/01_schema.sql` stellt die lokale Datenbank auf das Recovery-Modell `SIMPLE`.
+
+**Warum:** Im Standardmodell `FULL` wird das Transaktionsprotokoll erst nach einem Log-Backup wieder freigegeben. Lokal gibt es keine Log-Backups, die Logdatei würde also mit jedem Datenladen weiter wachsen. Bei `SIMPLE` wird der Platz nach jedem Checkpoint wiederverwendet. Für eine Entwicklungsdatenbank, deren Daten jederzeit neu erzeugt werden können, ist eine Wiederherstellung auf einen bestimmten Zeitpunkt nicht nötig. In Azure SQL Database lässt sich das Recovery-Modell nicht ändern, dort verwaltet Azure Protokoll und Backups selbst; das Skript überspringt die Einstellung deshalb dort.

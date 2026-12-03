@@ -1,5 +1,5 @@
 # Lokale Entwicklungsdatenbank: SQL Server 2022 Developer Edition.
-# Start:  docker compose up -d      Stopp:  docker compose stop
+# Start:  docker compose up -d      Stopp:  ./scripts/db-stop.sh (sauber, siehe docs/ENTSCHEIDUNGEN.md)
 # Das SA-Passwort kommt aus der Datei .env (Vorlage: .env.example).
 
 # Fester Projektname: Volume und Netzwerk heißen unabhängig vom Ordnernamen
