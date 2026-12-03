@@ -154,3 +154,15 @@ Sperrig sind die Brotkästen (`parcel_class = bulky` in `products.csv`). Bei Ret
 
 **Warum:** Beim Händlerversand gibt es keine Marktplatz-Abrechnung über den Versand, die Kosten kommen vom Paketdienst. Eine Pauschale je Paketklasse ist die übliche Vereinfachung im Controlling. Als Stammdaten statt als feste Zahl im SQL-Code lässt sie sich ändern, ohne Code anzufassen, und weitere Marktplätze mit Händlerversand bekommen einfach eine eigene Zeile. Die Werte sind Annahmen, keine echten Tarife.
 
+
+## 24. Staging als Text, Tabellen nur anlegen, wenn sie fehlen
+
+**Entscheidung:** In `stg` sind alle Fachspalten `NVARCHAR`, auch Datum, Mengen und Beträge, und es gibt nur einen technischen Schlüssel (`stg_id`). Alle Tabellen in `stg`, `dim` und `core` werden nur angelegt, wenn sie noch nicht existieren; statische Stammdaten (Länder, Marktplätze, Kanäle) gleicht ein `MERGE` ab.
+
+**Warum:** Staging soll zeigen, was die Quelle wirklich geliefert hat. Ein Text wie „1999“ oder ein falsches Datumsformat lässt dann nicht den Ladevorgang scheitern, sondern wird in `etl` sichtbar umgewandelt (`TRY_CONVERT`) und in `qa` gemeldet. Weil Tabellen nur angelegt und nie automatisch gelöscht werden, kann `scripts/db-init.sh` jederzeit erneut laufen, ohne geladene Daten zu verlieren. Der Preis: Ändert sich die Struktur einer bestehenden Tabelle, muss sie bewusst gelöscht werden (lokal am einfachsten mit `docker compose down -v` und Neuaufbau).
+
+## 25. Erlaubte Kanäle und USt-Land für Werbung als Stammdaten
+
+**Entscheidung:** `dim.sales_channel` enthält die erlaubten Kombinationen aus Marktplatz und Lieferland; `core.order_line` und `core.return_line` haben einen Fremdschlüssel darauf. `dim.marketplace` enthält das Versandmodell (`marketplace` oder `seller`) und das USt-Land für Werbeumsätze (`ad_vat_country`: Amazon und Otto DE, bol.com NL).
+
+**Warum:** So ist „Land = Lieferland“ mit den fünf erlaubten Kanälen in der Datenbank selbst abgesichert, nicht nur im Generator. Versandmodell und USt-Land für Werbung sind Annahmen aus dem Generator (Einträge 21 und 23); als Stammdaten stehen sie an einer Stelle, statt in mehreren Views fest codiert zu sein.

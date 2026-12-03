@@ -39,9 +39,10 @@ if [ "${#files[@]}" -eq 0 ]; then
 fi
 
 for file in "${files[@]}"; do
-    # -b: abort with exit code on SQL errors; -I: QUOTED_IDENTIFIER ON; -C: trust the local self-signed certificate
+    # -b: abort with exit code on SQL errors; -I: QUOTED_IDENTIFIER ON; -C: trust the local self-signed certificate;
+    # -f 65001: read the files as UTF-8 (umlauts in N'...' literals)
     if ! docker compose exec -T "$SERVICE" sh -c \
-        'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec '"$SQLCMD"' -S localhost -U sa -C -b -I -i /dev/stdin' \
+        'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" exec '"$SQLCMD"' -S localhost -U sa -C -b -I -f 65001 -i /dev/stdin' \
         < "$file"; then
         echo "FEHLER  $file – Abbruch, nachfolgende Dateien wurden nicht ausgeführt." >&2
         exit 1

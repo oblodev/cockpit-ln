@@ -1,6 +1,6 @@
 /*
     01_schema.sql
-    Creates the database DatenCockpit and its five layer schemas.
+    Creates the database DatenCockpit and its six layer schemas.
     Idempotent: every object is created only if it does not exist yet,
     so the script can be run any number of times without errors.
 */
@@ -38,6 +38,11 @@ GO
 -- etl: stored procedures that clean, deduplicate and unify the staging data
 IF SCHEMA_ID(N'etl') IS NULL
     EXEC (N'CREATE SCHEMA etl AUTHORIZATION dbo;');
+GO
+
+-- core: cleaned facts (typed, net and gross, without duplicates), built by etl from stg
+IF SCHEMA_ID(N'core') IS NULL
+    EXEC (N'CREATE SCHEMA core AUTHORIZATION dbo;');
 GO
 
 -- rpt: KPI views used by the API and the dashboard
