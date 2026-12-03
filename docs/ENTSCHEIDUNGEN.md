@@ -16,11 +16,11 @@ Kurze Begründung der technischen Festlegungen. Neue Entscheidungen werden unten
 
 **Warum:** Der Entwicklungsrechner ist ein Apple-Silicon-Mac (arm64), das SQL-Server-Image gibt es aber nur für amd64. Docker Desktop übersetzt es über Rosetta. Das ist etwas langsamer, reicht für dieses Datenvolumen aber völlig aus.
 
-## 3. pymssql statt pyodbc als Datenbanktreiber
+## 3. pyodbc mit Microsoft ODBC Driver 18 for SQL Server
 
-**Entscheidung:** Python spricht die Datenbank über `pymssql` an.
+**Entscheidung:** Python spricht die Datenbank über `pyodbc` mit dem *Microsoft ODBC Driver 18 for SQL Server* an (statt `pymssql`).
 
-**Warum:** `pyodbc` braucht einen systemweit installierten ODBC-Treiber von Microsoft, also eine globale Änderung am Rechner. `pymssql` bringt alles Nötige im Python-Paket mit und funktioniert lokal genauso wie später in Azure Functions.
+**Warum:** Das ist eine bewusste Projektentscheidung: `pyodbc` mit dem ODBC-Treiber ist der von Microsoft dokumentierte Standardweg, um aus Python auf SQL Server und Azure SQL zuzugreifen. In Azure Functions (Linux) ist der ODBC Driver 18 bereits vorinstalliert; derselbe Code läuft also lokal und in der Cloud. Der Preis: Lokal muss der Treiber einmal auf dem Rechner installiert werden (siehe Lokales Setup in der README). Treiber 18 verschlüsselt Verbindungen standardmäßig; gegen den lokalen Docker-Container wird deshalb dem selbstsignierten Zertifikat vertraut (`TrustServerCertificate=yes`), gegen Azure SQL nicht.
 
 ## 4. Python 3.12 über uv
 
@@ -50,7 +50,7 @@ Kurze Begründung der technischen Festlegungen. Neue Entscheidungen werden unten
 
 **Entscheidung:** Der Container prüft sich alle 10 Sekunden selbst mit `sqlcmd ... -C -Q 'SELECT 1'`, mit einer Startphase (`start_period`) von 90 Sekunden.
 
-**Warum:** „Container läuft“ heißt noch nicht „Datenbank nimmt Anfragen an“. Der Healthcheck zeigt erst dann `healthy`, wenn SQL Server wirklich antwortet. Darauf können Skripte und Tests warten. Unter Rosetta startet SQL Server langsamer, deshalb die großzügige Startphase. Das Passwort wird im Healthcheck erst im Container aus dessen Umgebungsvariable gelesen (`$$MSSQL_SA_PASSWORD`) und steht so nie in der YAML-Datei.
+**Warum:** „Container läuft“ heißt noch nicht „Datenbank nimmt Anfragen an“. Der Healthcheck zeigt erst dann `healthy`, wenn SQL Server wirklich antwortet. Darauf können Skripte und Tests warten. Unter Rosetta startet SQL Server langsamer, deshalb die großzügige Startphase. Das Passwort wird erst im Container aus dessen Umgebung gelesen (`$$MSSQL_SA_PASSWORD`) und steht so nie in der YAML-Datei. An `sqlcmd` geht es über die Umgebungsvariable `SQLCMDPASSWORD` statt über den Parameter `-P`, denn Kommandozeilenparameter sind für jeden Prozess im Container in der Prozessliste (`ps`) sichtbar, Umgebungsvariablen nicht.
 
 ## 9. Kein automatischer Neustart
 
@@ -63,3 +63,9 @@ Kurze Begründung der technischen Festlegungen. Neue Entscheidungen werden unten
 **Entscheidung:** Der Container nutzt `mcr.microsoft.com/mssql/rhel/server:2022-latest` statt `mcr.microsoft.com/mssql/server:2022-latest`.
 
 **Warum:** Während der Einrichtung lief die Festplatte des Entwicklungsrechners voll, genau als Docker das Ubuntu-basierte Image entpackte. Dabei wurde im lokalen Docker-Speicher eine Ubuntu-Schicht beschädigt: Der Linux-Loader `/lib64/ld-linux-x86-64.so.2` war 0 Byte groß, deshalb startete kein Programm im Container. Docker hat die kaputte Schicht auch nach Löschen und Neuladen des Images wiederverwendet. Sie ließ sich nur mit Aufräumbefehlen ersetzen, die auch andere Projekte auf dem Rechner betroffen hätten. Die Red-Hat-Variante teilt keine Schichten mit den Ubuntu-Images und enthält dieselbe SQL-Server-Version (SQL Server 2022, Developer Edition). Für das Projekt ändert sich nichts: gleiche Engine, gleiches T-SQL, gleicher `sqlcmd`-Pfad `/opt/mssql-tools18/bin/sqlcmd`. Das Problem lag am lokalen Rechner und nicht am Ubuntu-Image selbst; auf einem anderen Rechner würde dieses genauso funktionieren.
+
+## 11. Fester Compose-Projektname `daten-cockpit`
+
+**Entscheidung:** `docker-compose.yml` setzt ganz oben `name: daten-cockpit`.
+
+**Warum:** Ohne diese Zeile benennt Docker Compose Volume und Netzwerk nach dem Ordner, in dem das Repo liegt (z. B. `cockpit_mssql-data`). Wer das Repo in einen anderen Ordner klont, bekäme andere Namen und würde die vorhandene Datenbank nicht wiederfinden. Mit festem Projektnamen heißen sie immer `daten-cockpit_mssql-data` und `daten-cockpit_default`, egal wo das Repo liegt.

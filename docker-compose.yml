@@ -2,6 +2,10 @@
 # Start:  docker compose up -d      Stopp:  docker compose stop
 # Das SA-Passwort kommt aus der Datei .env (Vorlage: .env.example).
 
+# Fester Projektname: Volume und Netzwerk heißen unabhängig vom Ordnernamen
+# daten-cockpit_mssql-data bzw. daten-cockpit_default.
+name: daten-cockpit
+
 services:
   sqlserver:
     # RHEL-Variante statt Ubuntu-Variante, gleiche SQL-Server-Version
@@ -21,8 +25,9 @@ services:
       - mssql-data:/var/opt/mssql
     healthcheck:
       # $$ verhindert, dass Compose die Variable ersetzt: das Passwort wird erst
-      # im Container aus dessen Umgebung gelesen.
-      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q 'SELECT 1' -b -o /dev/null"]
+      # im Container aus dessen Umgebung gelesen. sqlcmd bekommt es über
+      # SQLCMDPASSWORD statt -P, damit es nicht in der Prozessliste (ps) steht.
+      test: ["CMD-SHELL", "SQLCMDPASSWORD=\"$$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -Q 'SELECT 1' -b -o /dev/null"]
       interval: 10s
       timeout: 5s
       retries: 10
