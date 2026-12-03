@@ -10,7 +10,15 @@ cd "$(dirname "$0")/.."
 SERVICE=sqlserver
 SQLCMD=/opt/mssql-tools18/bin/sqlcmd
 
-container_id=$(docker compose ps -q "$SERVICE" 2>/dev/null || true)
+# Find the container. A failing "docker compose ps" (e.g. missing .env) is an
+# error and must not be mistaken for "no container running".
+ps_errors=$(mktemp)
+trap 'rm -f "$ps_errors"' EXIT
+if ! container_id=$(docker compose ps -q "$SERVICE" 2>"$ps_errors"); then
+    echo "Fehler: 'docker compose ps' ist fehlgeschlagen:" >&2
+    cat "$ps_errors" >&2
+    exit 1
+fi
 if [ -z "$container_id" ]; then
     echo "Fehler: Der Datenbank-Container läuft nicht. Bitte zuerst starten: docker compose up -d" >&2
     exit 1

@@ -81,3 +81,21 @@ Kurze Begründung der technischen Festlegungen. Neue Entscheidungen werden unten
 **Entscheidung:** `sql/01_schema.sql` stellt die lokale Datenbank auf das Recovery-Modell `SIMPLE`.
 
 **Warum:** Im Standardmodell `FULL` wird das Transaktionsprotokoll erst nach einem Log-Backup wieder freigegeben. Lokal gibt es keine Log-Backups, die Logdatei würde also mit jedem Datenladen weiter wachsen. Bei `SIMPLE` wird der Platz nach jedem Checkpoint wiederverwendet. Für eine Entwicklungsdatenbank, deren Daten jederzeit neu erzeugt werden können, ist eine Wiederherstellung auf einen bestimmten Zeitpunkt nicht nötig. In Azure SQL Database lässt sich das Recovery-Modell nicht ändern, dort verwaltet Azure Protokoll und Backups selbst; das Skript überspringt die Einstellung deshalb dort.
+
+## 14. Python-Projekt mit `uv`, `pyproject.toml` und `uv.lock`
+
+**Entscheidung:** Alle Python-Abhängigkeiten stehen in `pyproject.toml` (Python `==3.12.*`, `.python-version` = 3.12) und werden mit `uv` verwaltet. Die exakten Versionen sind in `uv.lock` festgehalten und werden mit committet.
+
+**Warum:** `pyproject.toml` ist der heutige Standard für Python-Projekte; eine Datei beschreibt Projekt, Abhängigkeiten und Test-Einstellungen. `uv sync` legt mit einem Befehl eine projekteigene Umgebung (`.venv/`) an, ohne global etwas zu installieren. Durch `uv.lock` bekommt jeder, der das Repo klont, exakt dieselben Paketversionen; „bei mir läuft es“-Unterschiede fallen weg. Test-Werkzeuge wie `pytest` sind Entwicklungsabhängigkeiten und kommen nicht in die spätere Cloud-Umgebung.
+
+## 15. Gemeinsames Verbindungsmodul `cockpit_db/` im Repo-Root
+
+**Entscheidung:** Der Verbindungsaufbau liegt im Paket `cockpit_db/` (`cockpit_db/connection.py`) direkt im Repo-Root. Es wird über `pyproject.toml` als Paket des Projekts installiert, sodass Loader, API und Tests es einfach mit `from cockpit_db import get_connection` nutzen.
+
+**Warum:** Loader, API und Tests brauchen dieselbe Verbindung. Läge der Code in `loader/` oder `api/`, müsste der jeweils andere Teil quer importieren oder den Code kopieren. Ein eigenes, kleines Paket hält das an einer Stelle; es enthält nur Verbindungsaufbau und keine Geschäftslogik (die liegt in T-SQL). Offener Punkt für das Deployment: Azure Functions lädt nur den Inhalt des Ordners `api/` hoch. Das Paket muss dort beim Build mitgenommen werden; das wird bei der API-Aufgabe gelöst.
+
+## 16. `TrustServerCertificate` über eine Umgebungsvariable
+
+**Entscheidung:** Die Verbindung ist immer verschlüsselt (`Encrypt=yes`). Ob dem Server-Zertifikat ungeprüft vertraut wird, steuert die Umgebungsvariable `DB_TRUST_SERVER_CERTIFICATE`: lokal `yes`, Standardwert `no`.
+
+**Warum:** Der lokale Docker-Container hat nur ein selbstsigniertes Zertifikat, das der ODBC Driver 18 sonst ablehnt. Azure SQL hat dagegen ein echtes Zertifikat, und dort soll es auch geprüft werden, sonst wäre die Verbindung anfällig für einen untergeschobenen Server. Weil der Standard `no` ist, ist die sichere Einstellung automatisch aktiv, wenn die Variable vergessen wird; gelockert wird nur bewusst und nur lokal.

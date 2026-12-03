@@ -40,7 +40,7 @@ TODO
 
 ## Lokales Setup
 
-**Voraussetzungen:** Docker Desktop. Auf Macs mit Apple Silicon läuft SQL Server über die Rosetta-Emulation von Docker Desktop.
+**Voraussetzungen:** Docker Desktop und [uv](https://docs.astral.sh/uv/) (verwaltet Python 3.12 und alle Pakete projektbezogen). Auf Macs mit Apple Silicon läuft SQL Server über die Rosetta-Emulation von Docker Desktop.
 
 1. **Konfiguration anlegen:** Vorlage kopieren und in `.env` bei `MSSQL_SA_PASSWORD` und `DB_PASSWORD` dasselbe starke Passwort eintragen (mind. 8 Zeichen mit Groß- und Kleinbuchstaben, Ziffern und Sonderzeichen). Die Datei `.env` wird nicht committet.
    ```bash
@@ -55,7 +55,17 @@ TODO
    ```bash
    ./scripts/db-init.sh
    ```
-4. **ODBC-Treiber:** Für die Python-Teile wird der Microsoft ODBC Driver 18 for SQL Server benötigt. TODO: Installationsanleitung folgt.
+4. **ODBC-Treiber installieren (einmalig):** Python verbindet sich über `pyodbc` und den *Microsoft ODBC Driver 18 for SQL Server*. Auf macOS mit Homebrew (`HOMEBREW_ACCEPT_EULA=Y` bestätigt die Lizenz von Microsoft):
+   ```bash
+   brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+   HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+   ```
+   Für Linux und Windows: [Installationsanleitung von Microsoft](https://learn.microsoft.com/de-de/sql/connect/odbc/download-odbc-driver-for-sql-server).
+5. **Python-Umgebung anlegen und Tests ausführen:** `uv sync` legt `.venv/` mit Python 3.12 und allen Paketen aus `uv.lock` an. Die Tests prüfen unter anderem, ob Datenbank, Schemas und Recovery-Modell stimmen. Ohne ODBC-Treiber werden die Datenbank-Tests mit einem Hinweis übersprungen.
+   ```bash
+   uv sync
+   uv run pytest
+   ```
 
 **Datenbank stoppen:** `./scripts/db-stop.sh` statt `docker compose stop`. Das Skript fährt SQL Server per T-SQL-Befehl `SHUTDOWN` sauber herunter; `docker compose stop` würde SQL Server in diesem Container hart beenden, und beim nächsten Start müsste die Datenbank erst wiederhergestellt werden.
 
