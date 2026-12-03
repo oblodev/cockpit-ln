@@ -33,3 +33,33 @@ Kurze Begründung der technischen Festlegungen. Neue Entscheidungen werden unten
 **Entscheidung:** Die Datenbank `DatenCockpit` ist in fünf Schemas gegliedert: `stg` (Rohdaten), `dim` (Stammdaten), `etl` (Aufbereitung per Stored Procedures), `rpt` (Kennzahlen-Views), `qa` (Plausibilitätsprüfungen).
 
 **Warum:** Jede Schicht hat eine klare Aufgabe, und man sieht schon am Objektnamen, wo ein Wert herkommt. Die Geschäftslogik bleibt so vollständig in T-SQL; Python lädt nur und JavaScript zeigt nur an. Rechte und Prüfungen lassen sich pro Schema steuern.
+
+## 6. Port nur an 127.0.0.1 binden
+
+**Entscheidung:** In `docker-compose.yml` ist der Port als `127.0.0.1:1433:1433` eingetragen, nicht nur als `1433:1433`.
+
+**Warum:** Ohne die Adresse ist SQL Server auf allen Netzwerkschnittstellen des Macs erreichbar, also z. B. auch im WLAN. Mit `127.0.0.1` kommt nur der eigene Rechner an die Datenbank. Das ist für die lokale Entwicklung genug und deutlich sicherer.
+
+## 7. Benanntes Volume für die Datenbankdateien
+
+**Entscheidung:** `/var/opt/mssql` liegt im benannten Docker-Volume `mssql-data`.
+
+**Warum:** So bleiben die Datenbankdateien erhalten, wenn der Container gestoppt, gelöscht oder neu erstellt wird. Ein Bind-Mount in den Projektordner wäre auf dem Mac langsamer, bei SQL Server unter Emulation fehleranfällig und würde Datenbankdateien ins Arbeitsverzeichnis legen. Ein kompletter Neuanfang geht bewusst mit `docker compose down -v`.
+
+## 8. Healthcheck mit sqlcmd
+
+**Entscheidung:** Der Container prüft sich alle 10 Sekunden selbst mit `sqlcmd ... -C -Q 'SELECT 1'`, mit einer Startphase (`start_period`) von 90 Sekunden.
+
+**Warum:** „Container läuft“ heißt noch nicht „Datenbank nimmt Anfragen an“. Der Healthcheck zeigt erst dann `healthy`, wenn SQL Server wirklich antwortet. Darauf können Skripte und Tests warten. Unter Rosetta startet SQL Server langsamer, deshalb die großzügige Startphase. Das Passwort wird im Healthcheck erst im Container aus dessen Umgebungsvariable gelesen (`$$MSSQL_SA_PASSWORD`) und steht so nie in der YAML-Datei.
+
+## 9. Kein automatischer Neustart
+
+**Entscheidung:** `docker-compose.yml` setzt keine `restart`-Regel.
+
+**Warum:** Mit `restart: unless-stopped` oder `always` würde die Datenbank nach jedem Neustart von Docker Desktop wieder hochfahren und Speicher sowie CPU belegen, auch wenn gerade niemand am Projekt arbeitet. Der Container soll nur laufen, wenn er mit `docker compose up -d` bewusst gestartet wurde.
+
+## 10. RHEL-Image statt Ubuntu-Image
+
+**Entscheidung:** Der Container nutzt `mcr.microsoft.com/mssql/rhel/server:2022-latest` statt `mcr.microsoft.com/mssql/server:2022-latest`.
+
+**Warum:** Während der Einrichtung lief die Festplatte des Entwicklungsrechners voll, genau als Docker das Ubuntu-basierte Image entpackte. Dabei wurde im lokalen Docker-Speicher eine Ubuntu-Schicht beschädigt: Der Linux-Loader `/lib64/ld-linux-x86-64.so.2` war 0 Byte groß, deshalb startete kein Programm im Container. Docker hat die kaputte Schicht auch nach Löschen und Neuladen des Images wiederverwendet. Sie ließ sich nur mit Aufräumbefehlen ersetzen, die auch andere Projekte auf dem Rechner betroffen hätten. Die Red-Hat-Variante teilt keine Schichten mit den Ubuntu-Images und enthält dieselbe SQL-Server-Version (SQL Server 2022, Developer Edition). Für das Projekt ändert sich nichts: gleiche Engine, gleiches T-SQL, gleicher `sqlcmd`-Pfad `/opt/mssql-tools18/bin/sqlcmd`. Das Problem lag am lokalen Rechner und nicht am Ubuntu-Image selbst; auf einem anderen Rechner würde dieses genauso funktionieren.
