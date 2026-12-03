@@ -50,7 +50,7 @@ Kurze Begründung der technischen Festlegungen. Neue Entscheidungen werden unten
 
 **Entscheidung:** Der Container prüft sich alle 10 Sekunden selbst mit `sqlcmd ... -C -Q 'SELECT 1'`, mit einer Startphase (`start_period`) von 90 Sekunden.
 
-**Warum:** „Container läuft“ heißt noch nicht „Datenbank nimmt Anfragen an“. Der Healthcheck zeigt erst dann `healthy`, wenn SQL Server wirklich antwortet. Darauf können Skripte und Tests warten. Unter Rosetta startet SQL Server langsamer, deshalb die großzügige Startphase. Das Passwort wird erst im Container aus dessen Umgebung gelesen (`$$MSSQL_SA_PASSWORD`) und steht so nie in der YAML-Datei. An `sqlcmd` geht es über die Umgebungsvariable `SQLCMDPASSWORD` statt über den Parameter `-P`, denn Kommandozeilenparameter sind für jeden Prozess im Container in der Prozessliste (`ps`) sichtbar, Umgebungsvariablen nicht.
+**Warum:** „Container läuft“ heißt noch nicht „Datenbank nimmt Anfragen an“. Der Healthcheck zeigt erst dann `healthy`, wenn SQL Server wirklich antwortet. Darauf können Skripte und Tests warten. Unter Rosetta startet SQL Server langsamer, deshalb die großzügige Startphase. Das Passwort wird erst im Container aus dessen Umgebung gelesen (`$$MSSQL_SA_PASSWORD`) und steht so nie in der YAML-Datei. An `sqlcmd` geht es über die Umgebungsvariable `SQLCMDPASSWORD` statt über den Parameter `-P`. Kommandozeilenparameter stehen für jeden Prozess sichtbar in der Prozessliste (`ps`); Umgebungsvariablen sind dort nicht sichtbar. Ein vollständiger Schutz ist das nicht: Wer Zugriff auf den Container hat, kann Umgebungsvariablen trotzdem lesen (z. B. mit `docker inspect`).
 
 ## 9. Kein automatischer Neustart
 

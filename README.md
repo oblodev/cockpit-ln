@@ -40,4 +40,21 @@ TODO
 
 ## Lokales Setup
 
-TODO
+**Voraussetzungen:** Docker Desktop. Auf Macs mit Apple Silicon läuft SQL Server über die Rosetta-Emulation von Docker Desktop.
+
+1. **Konfiguration anlegen:** Vorlage kopieren und in `.env` bei `MSSQL_SA_PASSWORD` und `DB_PASSWORD` dasselbe starke Passwort eintragen (mind. 8 Zeichen mit Groß- und Kleinbuchstaben, Ziffern und Sonderzeichen). Die Datei `.env` wird nicht committet.
+   ```bash
+   cp .env.example .env
+   ```
+2. **Datenbank starten:** SQL Server 2022 Developer Edition läuft in Docker, erreichbar nur unter `127.0.0.1:1433`. Der erste Start dauert etwas; warten, bis `docker compose ps` den Status `(healthy)` zeigt.
+   ```bash
+   docker compose up -d
+   docker compose ps
+   ```
+3. **Datenbank und Schemas anlegen:** Führt alle Skripte `sql/NN_*.sql` der Reihe nach aus. Das Skript kann beliebig oft wiederholt werden.
+   ```bash
+   ./scripts/db-init.sh
+   ```
+4. **ODBC-Treiber:** Für die Python-Teile wird der Microsoft ODBC Driver 18 for SQL Server benötigt. TODO: Installationsanleitung folgt.
+
+Datenbank stoppen: `docker compose stop`. Komplett zurücksetzen, inklusive aller Daten: `docker compose down -v`.
