@@ -166,3 +166,10 @@ Sperrig sind die Brotkästen (`parcel_class = bulky` in `products.csv`). Bei Ret
 **Entscheidung:** `dim.sales_channel` enthält die erlaubten Kombinationen aus Marktplatz und Lieferland; `core.order_line` und `core.return_line` haben einen Fremdschlüssel darauf. `dim.marketplace` enthält das Versandmodell (`marketplace` oder `seller`) und das USt-Land für Werbeumsätze (`ad_vat_country`: Amazon und Otto DE, bol.com NL).
 
 **Warum:** So ist „Land = Lieferland“ mit den fünf erlaubten Kanälen in der Datenbank selbst abgesichert, nicht nur im Generator. Versandmodell und USt-Land für Werbung sind Annahmen aus dem Generator (Einträge 21 und 23); als Stammdaten stehen sie an einer Stelle, statt in mehreren Views fest codiert zu sein.
+
+## 26. Loader: Truncate & Load, alles als Text
+
+**Entscheidung:** Der Loader (`uv run python -m loader`) leert jede `stg`-Tabelle und lädt die passende CSV vollständig neu, je Tabelle in einer Transaktion. Er liest die Dateien mit dem Python-Modul `csv` und reicht jeden Wert als Text durch: nichts wird umgerechnet, gefiltert oder entdoppelt.
+
+**Warum:** Die Quellen liefern hier jeweils den vollständigen Stand. Leeren und neu laden ist dann die einfachste Variante, bei der ein zweiter Lauf keine künstlichen Duplikate erzeugt; die eingebauten Duplikate bleiben dagegen erhalten, damit `qa` sie findet. Die Transaktion je Tabelle sorgt dafür, dass eine Tabelle nie halb geladen ist: Bei einem Fehler bleibt der alte Stand stehen. Weil der Loader nur Text durchreicht, bleibt die gesamte Fachlogik (Datumsformate, brutto → netto, Duplikate) in T-SQL, wo sie hingehört. Für die Geschwindigkeit sendet `pyodbc` die Zeilen gebündelt (`fast_executemany`, 20 000 Zeilen je Paket); rund 370 000 Zeilen laden so in etwa 10 Sekunden.
+

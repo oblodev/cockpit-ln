@@ -70,6 +70,14 @@ TODO
    ```bash
    uv run python -m generator
    ```
+7. **Rohdaten in die Datenbank laden:** Lädt jede CSV unverändert als Text in die passende `stg`-Tabelle. Jede Tabelle wird vorher geleert, ein zweiter Lauf erzeugt also keine zusätzlichen Duplikate.
+   ```bash
+   uv run python -m loader
+   ```
+   Schritte 3, 6 und 7 auf einmal (Generator → Datenbankobjekte → Loader):
+   ```bash
+   ./scripts/run-all.sh
+   ```
 
 **Datenbank stoppen:** `./scripts/db-stop.sh` statt `docker compose stop`. Das Skript fährt SQL Server per T-SQL-Befehl `SHUTDOWN` sauber herunter; `docker compose stop` würde SQL Server in diesem Container hart beenden, und beim nächsten Start müsste die Datenbank erst wiederhergestellt werden.
 
