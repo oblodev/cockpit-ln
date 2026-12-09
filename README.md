@@ -74,7 +74,11 @@ TODO
    ```bash
    uv run python -m loader
    ```
-   Schritte 3, 6 und 7 auf einmal (Generator → Datenbankobjekte → Loader):
+8. **Bereinigen (etl):** Die Stored Procedures typisieren die Rohdaten, entfernen Duplikate, korrigieren den Preis-Ausreißer, rechnen brutto in netto um und schreiben das Ergebnis nach `dim`/`core`. Jeder Schritt steht im Protokoll `etl.load_log`.
+   ```bash
+   docker compose exec -T sqlserver sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -d DatenCockpit -Q "EXEC etl.usp_run_all"'
+   ```
+   Schritte 3 und 6–8 auf einmal (Generator → Datenbankobjekte → Loader → etl):
    ```bash
    ./scripts/run-all.sh
    ```

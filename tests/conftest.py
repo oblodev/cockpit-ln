@@ -19,3 +19,13 @@ def db_connection():
     conn = get_connection()
     yield conn
     conn.close()
+
+
+@pytest.fixture(scope="session")
+def generated_dir(tmp_path_factory):
+    """Freshly generated CSV files (fixed seed), shared by the loader and etl tests."""
+    from generator.generate import generate
+
+    out = tmp_path_factory.mktemp("generated")
+    generate(out)
+    return out

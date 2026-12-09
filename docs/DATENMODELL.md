@@ -18,7 +18,7 @@ flowchart LR
 | Schema | Aufgabe |
 |---|---|
 | `stg` | Rohdaten genau so, wie die Quellen sie liefern: alle Fachspalten als Text, Duplikate und Fehler inklusive. |
-| `etl` | Stored Procedures, die aus `stg` die Tabellen in `dim` und `core` füllen (ab B4). |
+| `etl` | Stored Procedures, die aus `stg` die Tabellen in `dim` und `core` füllen, und das Lauf-Protokoll `etl.load_log`. |
 | `dim` | Stammdaten: Länder, Marktplätze, erlaubte Kanäle, Produkte, Versandpauschalen, Kalender. |
 | `core` | Bereinigte Fakten mit sauberen Typen, Schlüsseln und Fremdschlüsseln auf `dim`. Grundlage aller Kennzahlen. |
 | `rpt` | Kennzahlen-Views für API und Dashboard (ab B5). |
@@ -57,10 +57,28 @@ Jede Tabelle hat zusätzlich `stg_id` (technischer Schlüssel), `loaded_at` (Lad
 |---|---|---|---|
 | `core.order_line` | Bestellungen ohne Duplikate, Preis geprüft, brutto und netto mit USt des Lieferlands | eine SKU in einer Bestellung | `order_id`, `sku` |
 | `core.settlement_line` | Abrechnungsbeträge mit Typ (Provision, Fulfillment, Artikelpreis) | ein Betrag einer Bestellung oder Erstattung | `settlement_id`, `order_id`, `transaction_type`, `amount_type` |
-| `core.inventory_snapshot` | Lagerbestand | Bestand einer SKU am Tagesende | `snapshot_date`, `sku` |
+| `core.inventory_snapshot` | Lagerbestand; fehlende Tage fortgeschrieben (`is_imputed = 1`) | Bestand einer SKU am Tagesende | `snapshot_date`, `sku` |
 | `core.ad_daily` | Werbung mit Werbeumsatz brutto und netto | eine Kampagne, eine SKU, ein Tag | `report_date`, `marketplace_code`, `campaign_name`, `sku` |
 | `core.return_line` | Retouren mit Zustand, Rücksendekosten und Erstattungsbetrag (aus der Bestellung) | eine Retoure | `return_id` |
 | `core.accounting_revenue` | Nettoumsatz laut Buchhaltung | ein Monat und Marktplatz | `month_start`, `marketplace_code` |
 | `core.sales_plan` | Plan für Nettoumsatz und Deckungsbeitrag | ein Monat und Marktplatz | `month_start`, `marketplace_code` |
 
 Fremdschlüssel sichern, dass in `core` nur bekannte Produkte, Tage im Kalender und erlaubte Kombinationen aus Marktplatz und Lieferland stehen. Zwischen den Fakten-Tabellen (z. B. Retoure → Bestellung) gibt es bewusst keine Fremdschlüssel: Fehlende Gegenstücke sollen in `qa` sichtbar werden, statt das Laden abzubrechen.
+
+## etl – Bereinigungsregeln
+
+`etl.usp_run_all` ruft die Ladeprozeduren in dieser Reihenfolge auf: Produkte, Versandpauschalen, Bestellungen, Abrechnungen, Lager, Werbung, Retouren (brauchen die bereinigten Bestellungen), Buchhaltung, Plan. Jede Prozedur lädt ihr Ziel vollständig neu, in einer Transaktion (`core`: leeren und neu befüllen; `dim`: abgleichen per `MERGE`, damit die Fremdschlüssel aus `core` gültig bleiben).
+
+| Regel | Umsetzung |
+|---|---|
+| Leere Werte | `NULLIF(TRIM(x), '')` vor jeder Umwandlung, sonst würde `TRY_CONVERT` aus `''` still `0` oder `1900-01-01` machen. |
+| Datum je Marktplatz | Format zuerst per Muster geprüft, dann umgewandelt: Amazon `2025-12-01T05:01:15Z` (UTC, umgerechnet in deutsche Zeit inkl. Sommerzeit), Otto `01.12.2025 06:27` (Style 104), bol.com `01-12-2025` (Style 105). |
+| Ungültige Zeilen | Nicht konvertierbar oder nicht in den Stammdaten (unbekannte SKU, kein erlaubter Kanal, Datum außerhalb des Kalenders) → abgelehnt, nicht still verworfen: Anzahl und Gründe stehen in `etl.load_log`. |
+| Duplikate | Gleicher Geschäftsschlüssel mehrfach geliefert → `ROW_NUMBER`, die zuerst gelieferte Zeile bleibt. |
+| Preis-Ausreißer | Liegt Stückpreis / 100 innerhalb ±50 % des Listenpreises, fehlt das Komma (1999,00 statt 19,99): Preis durch 100, `price_corrected = 1`. Andere Abweichungen ändert `etl` nicht; die meldet `qa`. |
+| Brutto → netto | Bestellungen und Retouren mit dem USt-Satz des Lieferlands, Werbeumsatz mit dem USt-Satz des Heimatlands des Marktplatzes (`dim.marketplace.ad_vat_country`). Gerundet auf Cent. |
+| Retouren | Lieferland und Erstattungsbetrag (Menge × Stückpreis) kommen aus der bereinigten Bestellung. |
+| Lager-Lücken | Fehlt ein Tag zwischen erstem und letztem Bestand einer SKU, wird der Vortagesbestand übernommen, `is_imputed = 1` („Bestand fortgeschrieben“). |
+
+`etl.load_log`: eine Zeile je Schritt und Lauf (`run_id`) mit Start, Ende, Status und den Zeilen gelesen / geschrieben / abgelehnt / Duplikate / korrigiert / fortgeschrieben sowie `data_until` (jüngstes Fachdatum im Ziel, Grundlage für die Aktualitätsprüfung).
+

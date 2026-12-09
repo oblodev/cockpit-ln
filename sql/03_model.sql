@@ -213,15 +213,23 @@ CREATE TABLE core.settlement_line (
 );
 GO
 
--- One row = stock of one SKU at the end of one day.
+-- One row = stock of one SKU at the end of one day. is_imputed = 1: the day was
+-- missing in the source and etl carried the previous day's stock forward.
 IF OBJECT_ID(N'core.inventory_snapshot', N'U') IS NULL
 CREATE TABLE core.inventory_snapshot (
     snapshot_date    date         NOT NULL CONSTRAINT FK_core_inventory_snapshot_date REFERENCES dim.date (calendar_date),
     sku              varchar(20)  NOT NULL CONSTRAINT FK_core_inventory_snapshot_product REFERENCES dim.product (sku),
     quantity_on_hand int          NOT NULL CONSTRAINT CK_core_inventory_snapshot_quantity CHECK (quantity_on_hand >= 0),
+    is_imputed       bit          NOT NULL CONSTRAINT DF_core_inventory_snapshot_is_imputed DEFAULT 0,
     loaded_at        datetime2(3) NOT NULL CONSTRAINT DF_core_inventory_snapshot_loaded_at DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_core_inventory_snapshot PRIMARY KEY (snapshot_date, sku)
 );
+GO
+
+-- Upgrade for databases created before is_imputed existed (B2).
+IF COL_LENGTH(N'core.inventory_snapshot', N'is_imputed') IS NULL
+    ALTER TABLE core.inventory_snapshot
+        ADD is_imputed bit NOT NULL CONSTRAINT DF_core_inventory_snapshot_is_imputed DEFAULT 0;
 GO
 
 -- One row = advertising of one campaign for one SKU on one day.
@@ -290,5 +298,37 @@ CREATE TABLE core.sales_plan (
     loaded_at                   datetime2(3)   NOT NULL CONSTRAINT DF_core_sales_plan_loaded_at DEFAULT SYSUTCDATETIME(),
     CONSTRAINT PK_core_sales_plan PRIMARY KEY (month_start, marketplace_code),
     CONSTRAINT CK_core_sales_plan_month_start CHECK (DAY(month_start) = 1)
+);
+GO
+
+/* ------------------------------------------------------------------ etl */
+
+-- Run number shared by all steps of one etl run.
+IF OBJECT_ID(N'etl.seq_run_id', N'SO') IS NULL
+    CREATE SEQUENCE etl.seq_run_id AS int START WITH 1 INCREMENT BY 1;
+GO
+
+-- One row = one step of one etl run (one procedure call), written by etl.usp_log_start / usp_log_finish.
+-- rows_written = rows in the target after the step; rows_read - rows_rejected - rows_duplicate
+-- + rows_imputed = rows_written for the core tables. data_until = latest business date in the target
+-- (basis for the freshness check in qa).
+IF OBJECT_ID(N'etl.load_log', N'U') IS NULL
+CREATE TABLE etl.load_log (
+    log_id         int IDENTITY(1, 1) NOT NULL CONSTRAINT PK_etl_load_log PRIMARY KEY,
+    run_id         int            NOT NULL,
+    step_name      nvarchar(128)  NOT NULL,
+    target_table   nvarchar(128)  NULL,
+    started_at     datetime2(3)   NOT NULL,
+    finished_at    datetime2(3)   NULL,
+    status         varchar(10)    NOT NULL
+        CONSTRAINT CK_etl_load_log_status CHECK (status IN ('running', 'success', 'error')),
+    rows_read      int            NULL,
+    rows_written   int            NULL,
+    rows_rejected  int            NULL,
+    rows_duplicate int            NULL,
+    rows_corrected int            NULL,
+    rows_imputed   int            NULL,
+    data_until     date           NULL,
+    message        nvarchar(2000) NULL
 );
 GO

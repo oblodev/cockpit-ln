@@ -83,9 +83,19 @@ def read_csv(path: Path, columns: dict[str, int]) -> tuple[list[str], list[list[
         header = next(reader, None)
         if header is None:
             raise LoadError(f"{path.name}: Datei ist leer (keine Kopfzeile).")
+        # The header must match the staging columns exactly (no unknown, no missing, no repeated columns).
         unknown = [col for col in header if col not in columns]
-        if unknown:
-            raise LoadError(f"{path.name}, Zeile 1: Spalte(n) {unknown} gibt es in stg.{path.stem} nicht.")
+        missing = [col for col in columns if col not in header]
+        repeated = sorted({col for col in header if header.count(col) > 1})
+        if unknown or missing or repeated:
+            problems = []
+            if unknown:
+                problems.append(f"unbekannt: {unknown}")
+            if missing:
+                problems.append(f"fehlen: {missing}")
+            if repeated:
+                problems.append(f"doppelt: {repeated}")
+            raise LoadError(f"{path.name}, Zeile 1: Kopfzeile passt nicht zu stg.{path.stem} ({'; '.join(problems)}).")
         limits = [columns[col] for col in header]
         rows = []
         for row in reader:

@@ -173,3 +173,15 @@ Sperrig sind die Brotkästen (`parcel_class = bulky` in `products.csv`). Bei Ret
 
 **Warum:** Die Quellen liefern hier jeweils den vollständigen Stand. Leeren und neu laden ist dann die einfachste Variante, bei der ein zweiter Lauf keine künstlichen Duplikate erzeugt; die eingebauten Duplikate bleiben dagegen erhalten, damit `qa` sie findet. Die Transaktion je Tabelle sorgt dafür, dass eine Tabelle nie halb geladen ist: Bei einem Fehler bleibt der alte Stand stehen. Weil der Loader nur Text durchreicht, bleibt die gesamte Fachlogik (Datumsformate, brutto → netto, Duplikate) in T-SQL, wo sie hingehört. Für die Geschwindigkeit sendet `pyodbc` die Zeilen gebündelt (`fast_executemany`, 20 000 Zeilen je Paket); rund 370 000 Zeilen laden so in etwa 10 Sekunden.
 
+## 27. etl: Bereinigungsregeln und Lauf-Protokoll
+
+**Entscheidung:** Je Quelle lädt eine Stored Procedure (`etl.usp_load_*`) das Ziel vollständig neu, in einer Transaktion mit `TRY/CATCH` und `THROW`; `etl.usp_run_all` ruft alle unter einer gemeinsamen `run_id` auf und schreibt jeden Schritt nach `etl.load_log`. Ungültige Zeilen werden mit Grund abgelehnt und gezählt, Duplikate entfernt (erste Zeile bleibt), Lager-Lücken mit dem Vortagesbestand fortgeschrieben und markiert. Die Regeln stehen in `docs/DATENMODELL.md`.
+
+**Warum:** Jede Bereinigung ist so in T-SQL nachlesbar und im Protokoll in Zahlen sichtbar: Wer die Kennzahlen prüft, sieht, wie viele Zeilen entfernt, korrigiert oder ergänzt wurden. Ein Fehler bricht nur den betroffenen Schritt ab und lässt dessen alten Stand stehen. `dim`-Tabellen werden per `MERGE` statt Leeren abgeglichen, weil `core` per Fremdschlüssel auf sie zeigt.
+
+## 28. Ausreißer-Korrektur nur bei Faktor ~100, Amazon-Datum in deutscher Zeit
+
+**Entscheidung:** `etl` korrigiert einen Stückpreis nur, wenn er geteilt durch 100 innerhalb ±50 % des Listenpreises liegt (verrutschtes Komma), und markiert die Zeile mit `price_corrected = 1`. Amazon-Zeitstempel (UTC) werden mit `AT TIME ZONE 'W. Europe Standard Time'` in deutsche Zeit umgerechnet, bevor das Datum gebildet wird.
+
+**Warum:** Ein Faktor 100 ist eindeutig ein Eingabefehler; der richtige Wert ist bekannt, also wird korrigiert statt verworfen, und die Bestellung zählt weiter für Umsatz und Abgleich (Settlement und Buchhaltung enthalten den richtigen Preis). Unklare Abweichungen rät `etl` nicht, die meldet `qa` (Meilenstein 3). Beim Datum zählt der Geschäftstag in Deutschland wie bei Otto und bol.com; eine Bestellung um 22:30 UTC am 30. Juni gehört in den Juli. In den synthetischen Daten liegen alle Bestellungen zwischen 6 und 22 Uhr, die Umrechnung ändert dort kein Datum; ein Test prüft den Grenzfall mit einer eingeschleusten Zeile.
+

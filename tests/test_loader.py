@@ -11,15 +11,12 @@ import shutil
 
 import pytest
 
-from generator.generate import generate
 from loader.load import TABLES, LoadError, load_all
 
 
 @pytest.fixture(scope="module")
-def csv_dir(tmp_path_factory):
-    out = tmp_path_factory.mktemp("generated")
-    generate(out)
-    return out
+def csv_dir(generated_dir):
+    return generated_dir
 
 
 def csv_rows(path) -> int:
@@ -93,6 +90,16 @@ def test_broken_file_reports_line_and_keeps_table(loaded, db_connection, csv_dir
     with pytest.raises(LoadError, match=r"products\.csv, Zeile 22: 3 statt 9 Felder"):
         load_all(broken)
     assert stg_counts(db_connection)["products"] == before  # nothing truncated
+
+
+def test_missing_column_in_header_is_an_error(loaded, db_connection, csv_dir, tmp_path):
+    broken = tmp_path / "missing_column"
+    shutil.copytree(csv_dir, broken)
+    path = broken / "products.csv"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    path.write_text("\n".join(",".join(line.split(",")[:-1]) for line in lines) + "\n", encoding="utf-8")
+    with pytest.raises(LoadError, match=r"products\.csv, Zeile 1: .*fehlen: \['parcel_class'\]"):
+        load_all(broken)
 
 
 def test_missing_csv_asks_to_run_generator(tmp_path):
