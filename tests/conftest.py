@@ -11,10 +11,10 @@ def db_connection():
     except ImportError as exc:  # e.g. unixODBC missing on macOS
         pytest.skip(f"pyodbc kann nicht geladen werden ({exc}). ODBC installieren: siehe README, Lokales Setup.")
 
-    from cockpit_db import DRIVER, get_connection
+    from cockpit_db import SUPPORTED_DRIVERS, get_connection
 
-    if DRIVER not in pyodbc.drivers():
-        pytest.skip(f"'{DRIVER}' ist nicht installiert – DB-Tests werden übersprungen. "
+    if not set(SUPPORTED_DRIVERS) & set(pyodbc.drivers()):
+        pytest.skip(f"'{SUPPORTED_DRIVERS[0]}' ist nicht installiert – DB-Tests werden übersprungen. "
                     "Installation: siehe README, Lokales Setup.")
     conn = get_connection()
     yield conn

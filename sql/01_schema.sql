@@ -3,10 +3,19 @@
     Creates the database DatenCockpit and its six layer schemas.
     Idempotent: every object is created only if it does not exist yet,
     so the script can be run any number of times without errors.
+
+    Local SQL Server (scripts/db-init.sh, sqlcmd starts in master): creates the
+    database, switches to it with USE and sets the recovery model SIMPLE.
+    Azure SQL Database (SERVERPROPERTY('EngineEdition') = 5, loader/deploy_azure.py):
+    the database already exists (created in the portal) and the connection goes
+    directly to it. CREATE DATABASE and SET RECOVERY are skipped; the deploy
+    runner skips the batches that consist only of "USE DatenCockpit;", because
+    Azure SQL cannot switch databases. Server-level statements run as dynamic
+    SQL, so Azure never has to compile them.
 */
 
-IF DB_ID(N'DatenCockpit') IS NULL
-    CREATE DATABASE DatenCockpit;
+IF CAST(SERVERPROPERTY('EngineEdition') AS int) <> 5 AND DB_ID(N'DatenCockpit') IS NULL
+    EXEC (N'CREATE DATABASE DatenCockpit;');
 GO
 
 USE DatenCockpit;
@@ -19,7 +28,14 @@ GO
 -- supported there), hence the check for EngineEdition 5 (= Azure SQL Database).
 IF CAST(SERVERPROPERTY('EngineEdition') AS int) <> 5
    AND (SELECT recovery_model_desc FROM sys.databases WHERE name = N'DatenCockpit') <> N'SIMPLE'
-    ALTER DATABASE DatenCockpit SET RECOVERY SIMPLE;
+    EXEC (N'ALTER DATABASE DatenCockpit SET RECOVERY SIMPLE;');
+GO
+
+-- GENERATE_SERIES (dim.date in 03_model.sql) needs compatibility level 160
+-- (SQL Server 2022). Local SQL Server 2022 databases have it by default; an
+-- Azure SQL database created with an older default is raised to 160.
+IF (SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()) < 160
+    EXEC (N'ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = 160;');
 GO
 
 -- CREATE SCHEMA must be the only statement in its batch,

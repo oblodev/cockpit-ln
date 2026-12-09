@@ -10,8 +10,9 @@ built from the request. Database errors become a 503 with a short German
 message for the dashboard; details go to the log only, never to the client.
 
 The connection settings come from the app settings / environment variables
-(DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_TRUST_SERVER_CERTIFICATE),
-the same names as in .env.example.
+(DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASSWORD, DB_TRUST_SERVER_CERTIFICATE,
+optionally DB_ODBC_DRIVER), the same names as in .env.example. In Azure the API
+connects as the read-only user cockpit_reader. Runs on Python 3.10 and newer.
 """
 
 from __future__ import annotations
@@ -30,6 +31,13 @@ app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 
 # Cheap check before any database access: schema rpt or qa, then letters, digits, underscore.
 VIEW_NAME = re.compile(r"^(rpt|qa)\.[A-Za-z0-9_]{1,128}$")
+
+# Static Web Apps cut an API request off after 45 seconds (gateway timeout without
+# our message). A paused Azure SQL serverless database needs up to about a minute to
+# wake up, so the API gives up earlier and answers 503 with a hint instead:
+# 10 s for the login plus at most 20 s per query stays well below 45 s.
+LOGIN_TIMEOUT_SECONDS = 10
+QUERY_TIMEOUT_SECONDS = 20
 
 MESSAGE_UNAVAILABLE = (
     "Die Datenbank ist gerade nicht erreichbar. Sie ist vermutlich pausiert und wacht auf – "
@@ -68,7 +76,8 @@ def view(req: func.HttpRequest) -> func.HttpResponse:
         return _error(404, "unknown_view", f"Unbekannte View: {name[:140]}")
 
     try:
-        conn = get_connection(autocommit=True)  # read only, no open transaction
+        # read only, no open transaction
+        conn = get_connection(autocommit=True, login_timeout=LOGIN_TIMEOUT_SECONDS)
     except DatabaseConfigError:
         log.exception("database settings missing or invalid")
         return _error(503, "database_not_configured", MESSAGE_NOT_CONFIGURED)
@@ -77,6 +86,7 @@ def view(req: func.HttpRequest) -> func.HttpResponse:
         return _error(503, "database_unavailable", MESSAGE_UNAVAILABLE)
 
     try:
+        conn.timeout = QUERY_TIMEOUT_SECONDS
         content = read_view(conn, name, allowed=list_views(conn))
     except UnknownViewError:
         return _error(404, "unknown_view", f"Unbekannte View: {name}")

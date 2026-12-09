@@ -51,7 +51,7 @@ TODO
    docker compose up -d
    docker compose ps
    ```
-3. **Datenbank und Schemas anlegen:** Führt alle Skripte `sql/NN_*.sql` der Reihe nach aus – Schemas, Tabellen, etl-Prozeduren, die Kennzahlen-Views (`rpt`, Formeln in `docs/KENNZAHLEN.md`) und die Prüf-Views (`qa`, siehe `docs/PRUEFUNGEN.md`). Das Skript kann beliebig oft wiederholt werden.
+3. **Datenbank und Schemas anlegen:** Führt alle Skripte `sql/NN_*.sql` der Reihe nach aus – Schemas, Tabellen, etl-Prozeduren, die Kennzahlen-Views (`rpt`, Formeln in `docs/KENNZAHLEN.md`) und die Prüf-Views (`qa`, siehe `docs/PRUEFUNGEN.md`). `sql/90_reader_user.sql` (Lese-User für Azure) ändert lokal nichts, weil kein Passwort übergeben wird. Das Skript kann beliebig oft wiederholt werden.
    ```bash
    ./scripts/db-init.sh
    ```
@@ -88,6 +88,10 @@ TODO
    ```
 
 **API (lesend, für „Live laden“):** liegt in `api/` (Azure Functions, Python) und liefert je View dasselbe JSON wie der Snapshot (`GET /api/views/rpt.v_kpi_month`, `GET /api/health`). Getestet wird sie lokal ohne Azure-Werkzeuge mit `uv run pytest tests/test_api.py`. Details: `api/README.md`.
+
+**Deployment nach Azure:** Static Web App (Dashboard + API) und Azure SQL Database im Free Offer, Kosten 0 €. Ablauf, Sicherheit und Kosten: `docs/DEPLOY.md`. Die Datenbank befüllt `./scripts/deploy-azure-db.sh` (Ziel aus `.env.azure`, Vorlage `.env.azure.example`), Frontend und API deployt `.github/workflows/deploy.yml` bei jedem Push auf `main`.
+
+**Tests in GitHub Actions:** Der Workflow baut das Frontend und führt die Frontend-Tests (`vitest`) aus. Die Python-Tests (Loader, etl, Kennzahlen, Prüfungen, API) brauchen den lokalen SQL Server und laufen deshalb **nicht** in GitHub Actions, sondern nur lokal mit `uv run pytest`.
 
 **Datenbank stoppen:** `./scripts/db-stop.sh` statt `docker compose stop`. Das Skript fährt SQL Server per T-SQL-Befehl `SHUTDOWN` sauber herunter; `docker compose stop` würde SQL Server in diesem Container hart beenden, und beim nächsten Start müsste die Datenbank erst wiederhergestellt werden.
 

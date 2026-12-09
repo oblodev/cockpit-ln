@@ -33,7 +33,8 @@ class UnknownViewError(LookupError):
 
 def utc_now_iso() -> str:
     """Current time as ISO string in UTC, e.g. 2026-12-09T12:34:56Z."""
-    return dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    # timezone.utc instead of the UTC alias (new in 3.11): the API must run on Python 3.10
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def list_views(conn: pyodbc.Connection) -> list[str]:

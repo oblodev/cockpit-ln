@@ -116,6 +116,39 @@ def test_database_unreachable_is_503_without_details(monkeypatch):
     assert "secret-not-in-response" not in text and "Traceback" not in text and "127.0.0.1" not in text
 
 
+def test_timeouts_stay_below_the_static_web_apps_limit(monkeypatch, snapshot):
+    # Static Web Apps end an API call after 45 s; login + one query must stay well below
+    calls = {}
+    real = function_app.get_connection
+
+    def spy(**kwargs):
+        calls.update(kwargs)
+        conn = real(**kwargs)
+        calls["conn"] = conn
+        return conn
+
+    monkeypatch.setattr(function_app, "get_connection", spy)
+    assert get("views/rpt.v_kpi_month", name="rpt.v_kpi_month").status_code == 200
+    assert calls["autocommit"] is True
+    assert 0 < calls["login_timeout"] <= 15
+    assert 0 < function_app.QUERY_TIMEOUT_SECONDS <= 20
+    assert calls["login_timeout"] + function_app.QUERY_TIMEOUT_SECONDS < 45
+
+
+def test_api_code_runs_on_python_310():
+    # Static Web Apps run managed Python functions on 3.10/3.11 - no newer syntax or APIs.
+    import ast
+
+    root = Path(__file__).resolve().parent.parent
+    files = [root / "api" / "function_app.py", *sorted((root / "cockpit_db").glob("*.py"))]
+    forbidden = ["datetime.UTC", "dt.UTC", "tomllib", "typing.Self", "StrEnum", "except*", "ExceptionGroup"]
+    for path in files:
+        source = path.read_text(encoding="utf-8")
+        ast.parse(source, filename=str(path), feature_version=(3, 10))
+        found = [name for name in forbidden if name in source]
+        assert not found, (path.name, found)
+
+
 def test_query_error_is_503(monkeypatch, snapshot):
     def broken(*args, **kwargs):
         raise RuntimeError("query failed: secret detail")

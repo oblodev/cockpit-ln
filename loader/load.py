@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from cockpit_db import DatabaseConfigError, DatabaseConnectionError, get_connection
+from cockpit_db import DatabaseConfigError, DatabaseConnectionError, DbSettings, get_connection
 
 DEFAULT_INPUT_DIR = Path(__file__).resolve().parent.parent / "generator" / "output"
 BATCH_SIZE = 20_000
@@ -142,10 +142,13 @@ def load_table(conn, input_dir: Path, table: str) -> LoadResult:
     return LoadResult(f"stg.{table}", len(rows), time.perf_counter() - started)
 
 
-def load_all(input_dir: Path = DEFAULT_INPUT_DIR) -> list[LoadResult]:
-    """Load all CSV files into stg, one transaction per table. Stops at the first error."""
+def load_all(input_dir: Path = DEFAULT_INPUT_DIR, settings: DbSettings | None = None) -> list[LoadResult]:
+    """Load all CSV files into stg, one transaction per table. Stops at the first error.
+
+    settings: target database; default = the local settings from .env (the Azure
+    deployment passes its own target, see loader/deploy_azure.py)."""
     check_files(input_dir)
-    conn = get_connection(autocommit=False)
+    conn = get_connection(settings, autocommit=False)
     try:
         return [load_table(conn, input_dir, table) for table in TABLES]
     finally:

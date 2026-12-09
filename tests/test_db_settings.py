@@ -17,7 +17,7 @@ VARS = {
 @pytest.fixture
 def env(monkeypatch, tmp_path):
     """Isolated environment: only VARS are set, and an empty .env is used."""
-    for name in [*VARS, "DB_TRUST_SERVER_CERTIFICATE"]:
+    for name in [*VARS, "DB_TRUST_SERVER_CERTIFICATE", "DB_ODBC_DRIVER"]:
         monkeypatch.delenv(name, raising=False)
     for name, value in VARS.items():
         monkeypatch.setenv(name, value)
@@ -70,3 +70,44 @@ def test_invalid_trust_value_is_rejected(env):
     monkeypatch.setenv("DB_TRUST_SERVER_CERTIFICATE", "vielleicht")
     with pytest.raises(DatabaseConfigError, match="DB_TRUST_SERVER_CERTIFICATE"):
         load_settings(env_file)
+
+
+def test_driver_can_be_configured(env):
+    monkeypatch, env_file = env
+    monkeypatch.setenv("DB_ODBC_DRIVER", "ODBC Driver 17 for SQL Server")
+    settings = load_settings(env_file)
+    assert settings.odbc_driver == "ODBC Driver 17 for SQL Server"
+    assert "DRIVER={ODBC Driver 17 for SQL Server}" in build_connection_string(settings)
+
+
+def test_encrypt_and_certificate_check_for_azure(env):
+    # against Azure SQL: encrypted and the certificate is checked (default)
+    monkeypatch, env_file = env
+    monkeypatch.setenv("DB_HOST", "example-server.database.windows.net")
+    conn_str = build_connection_string(load_settings(env_file))
+    assert "Encrypt=yes" in conn_str and "TrustServerCertificate=no" in conn_str
+
+
+@pytest.mark.parametrize("configured, installed, expected", [
+    (None, ["ODBC Driver 18 for SQL Server", "ODBC Driver 17 for SQL Server"], "ODBC Driver 18 for SQL Server"),
+    (None, ["ODBC Driver 17 for SQL Server"], "ODBC Driver 17 for SQL Server"),
+    ("ODBC Driver 17 for SQL Server", ["ODBC Driver 18 for SQL Server", "ODBC Driver 17 for SQL Server"],
+     "ODBC Driver 17 for SQL Server"),
+])
+def test_resolve_driver(configured, installed, expected):
+    from cockpit_db.connection import resolve_driver
+
+    assert resolve_driver(configured, installed) == expected
+
+
+@pytest.mark.parametrize("configured, installed", [
+    (None, ["SQLite3"]),
+    (None, []),
+    ("ODBC Driver 17 for SQL Server", ["ODBC Driver 18 for SQL Server"]),
+])
+def test_resolve_driver_fails_clearly(configured, installed):
+    from cockpit_db.connection import DatabaseConnectionError, resolve_driver
+
+    with pytest.raises(DatabaseConnectionError, match="installiert"):
+        resolve_driver(configured, installed)
+

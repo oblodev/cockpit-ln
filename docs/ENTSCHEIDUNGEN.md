@@ -209,3 +209,27 @@ Sperrig sind die Brotkästen (`parcel_class = bulky` in `products.csv`). Bei Ret
 **Entscheidung:** Die API liegt in `api/function_app.py` (Programmiermodell v2) und hat nur zwei lesende Endpunkte: `/api/health` und `/api/views/{name}`. Sie nutzt `cockpit_db` aus dem Repo, wie Loader und Export. Weil beim Deployment über Static Web Apps nur der Ordner `api/` hochgeladen wird, kopiert `scripts/build-api.sh` das Paket vor dem Deployment nach `api/cockpit_db/`. Die Kopie ist gitignored. Getestet wird ohne Core Tools: pytest ruft die registrierten Handler direkt auf.
 
 **Warum:** Eine Kopie im Build ist die einfachste Lösung, die lokal und in Azure gleich funktioniert. Ein eigenes Paket auf PyPI oder in einer privaten Registry wäre für ein Paket mit drei Dateien zu viel Aufwand. Ein Pfad außerhalb von `api/` (`../cockpit_db`) existiert in Azure nicht. Eine dauerhafte Kopie im Repo würde auseinanderlaufen. So gibt es genau eine Quelle, und der Snapshot und die API liefern garantiert dasselbe JSON. Die Prüfung des Namens (Muster plus Liste der vorhandenen Views) läuft vor jeder Abfrage. Datenbankfehler werden zu einem 503 mit einem Hinweis zum Aufwachen der pausierten Serverless-Datenbank, ohne interne Details.
+
+## 33. SQL-Skripte laufen lokal und auf Azure SQL
+
+**Entscheidung:** Die Skripte bleiben eine Quelle für beide Ziele. Lokal führt `sqlcmd` sie aus und startet im `master`, deshalb beginnt jede Datei mit `USE DatenCockpit; GO`. Auf Azure SQL verbindet sich das Deployment direkt mit der Datenbank und überspringt Batches, die nur aus `USE DatenCockpit;` bestehen (Kommentare werden dabei ignoriert). `CREATE DATABASE` und `SET RECOVERY` laufen nur außerhalb von Azure (`SERVERPROPERTY('EngineEdition') <> 5`) und als dynamisches SQL, damit Azure sie nie übersetzen muss. Für `GENERATE_SERIES` wird der Kompatibilitätsgrad bei Bedarf auf 160 gehoben.
+
+**Warum:** Azure SQL Database kann mit `USE` nicht zwischen Datenbanken wechseln. Die Datenbank wird dort im Portal angelegt (Free Offer), nicht per Skript. Zwei Fassungen der Skripte würden auseinanderlaufen. Ein Test prüft, dass jede Datei genau einen reinen USE-Batch hat und sich ohne ihn ausführen lässt.
+
+## 34. Datenbank-Deployment mit Python statt sqlcmd im Container
+
+**Entscheidung:** `loader/deploy_azure.py` (Aufruf: `scripts/deploy-azure-db.sh`) führt die Skripte per `pyodbc` aus, aufgeteilt an `GO` wie bei `sqlcmd`. Danach lädt es die Daten mit demselben Loader, startet das etl und legt den Lese-User an. Das Ziel steht in einer eigenen Datei `.env.azure` und muss auf `.database.windows.net` enden. Vor dem Start fragt das Skript nach. Es stoppt, wenn das Ziel keine Azure SQL Database ist.
+
+**Warum:** Verbindung, Verschlüsselung, Zertifikatsprüfung und Treiberwahl sind dieselben wie bei Loader und API, und es muss nichts zusätzlich installiert werden. Das Admin-Passwort müsste sonst in den Docker-Container hineingereicht werden. Eine eigene Datei für das Azure-Ziel verhindert, dass ein lokaler Lauf versehentlich Azure trifft oder umgekehrt. Das Skript läuft einmal durch und misst jeden Schritt, weil die Rechenzeit (vCore-Sekunden) im Free Offer begrenzt ist. Für ein neues Lese-Passwort genügt `--only-reader`.
+
+## 35. Lese-User cockpit_reader statt Admin-Login für die API
+
+**Entscheidung:** Die API verbindet sich als `cockpit_reader`, mit `SELECT` nur auf die Schemas `rpt` und `qa`. Auf Azure ist das ein Datenbank-User mit Passwort (contained user), lokal (nur für Tests) Login + User. `sql/90_reader_user.sql` bekommt das Passwort zur Laufzeit über den Session Context, nie aus dem Repo. Ohne Passwort, also bei `db-init.sh`, ändert es nichts. Das Deployment prüft die Rechte am Ende und bricht ab, wenn es mehr sind.
+
+**Warum:** Die eingebauten Functions einer Static Web App können keine Managed Identity nutzen, also braucht die API Benutzer und Passwort. Dann soll dieser Zugang so wenig wie möglich dürfen. Gerade weil die Firewall „Azure-Dienste zulassen“ offen ist, schützt das die Daten und das Schreiben. Die Views lesen ihre Tabellen über die Besitzerkette, deshalb reichen die Rechte auf die beiden Schemas.
+
+## 36. Static Web App: Python 3.11, eigener Workflow, Snapshot bleibt Standard
+
+**Entscheidung:** `platform.apiRuntime` ist `python:3.11`. Der Code läuft ab Python 3.10, und `cockpit_db` nimmt automatisch den ODBC Driver 17, wenn 18 fehlt. Bei Bedarf geht es also mit `python:3.10` weiter. Deployt wird über einen eigenen GitHub-Workflow mit Deploy-Token, nicht über den von Azure erzeugten Workflow. Ohne Token überspringt ein Push das Deployment mit Warnung, ein manueller Start schlägt fehl. Die API gibt nach 10 s Anmeldeversuch und 20 s Abfrage mit `503` auf.
+
+**Warum:** Laut Doku gibt es Python für eingebaute Functions nur bis 3.10/3.11, und den ODBC Driver 18 bringen die Images sicher erst ab 3.11 mit. Mit dem automatischen Fallback ist beides abgedeckt, ohne den Code zu ändern. Ein eigener Workflow testet vor dem Deployment und bleibt im Repo nachvollziehbar. Bevor Azure eingerichtet ist, soll ein Push nicht rot werden; ein manueller Start ohne Token ist aber ein echter Fehler. Static Web Apps brechen API-Aufrufe nach 45 s ab. Die API gibt vorher selbst auf, damit beim Aufwachen der Datenbank eine verständliche Meldung kommt statt eines Gateway-Timeouts.

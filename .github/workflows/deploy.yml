@@ -1,0 +1,87 @@
+# Build, test and deploy the dashboard (frontend + API) to Azure Static Web Apps.
+#
+# - test:   frontend build (incl. type check) and vitest - without a database.
+#           The Python tests need the local SQL Server and do not run in CI (see README).
+# - deploy: copies cockpit_db into api/ (scripts/build-api.sh) and uploads app and API
+#           with the deployment token from the secret AZURE_STATIC_WEB_APPS_API_TOKEN.
+#
+# Without the secret (Azure not set up yet) a push to main skips the deployment with a
+# warning and stays green; a manual run (workflow_dispatch) fails instead, because
+# whoever starts it by hand expects a deployment. Details: docs/DEPLOY.md.
+
+name: Build und Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Frontend bauen und testen
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Abhängigkeiten installieren
+        run: npm ci
+
+      - name: Build (inkl. TypeScript-Prüfung)
+        run: npm run build
+
+      - name: Tests (vitest)
+        run: npm test
+
+  deploy:
+    name: Nach Azure Static Web Apps deployen
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy-Token vorhanden?
+        id: token
+        env:
+          TOKEN: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ -n "$TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = "workflow_dispatch" ]; then
+            echo "::error::Secret AZURE_STATIC_WEB_APPS_API_TOKEN fehlt – Deployment nicht möglich (siehe docs/DEPLOY.md)."
+            exit 1
+          else
+            echo "::warning::Secret AZURE_STATIC_WEB_APPS_API_TOKEN fehlt – Deployment übersprungen (Azure noch nicht eingerichtet)."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.token.outputs.present == 'true'
+
+      - name: cockpit_db in die Function App kopieren
+        if: steps.token.outputs.present == 'true'
+        run: ./scripts/build-api.sh
+
+      - name: Deploy
+        if: steps.token.outputs.present == 'true'
+        uses: Azure/static-web-apps-deploy@v1
+        with:
+          azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
+          action: upload
+          app_location: frontend
+          api_location: api
+          output_location: dist
