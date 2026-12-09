@@ -1,0 +1,77 @@
+// Seitenkopf: Titel + Leitfrage links, rechts Snapshot-/Live-Kennzeichen,
+// Monatsauswahl (mit "Gesamtzeitraum") und Button "Live laden".
+// Auf Stichtag-Seiten (Lager, Datenqualität) steht der Stichtag statt der
+// Auswahl, auf Gesamtzeitraum-Seiten (Retouren) ein fester Hinweis.
+
+import { useDashboardData, TOTAL_PERIOD } from '../data/DashboardDataProvider';
+import { formatDate, formatDateTime, formatMonthLabel } from '../lib/format';
+
+export type MonthMode = 'select' | 'stichtag' | 'total';
+
+export function PageHeader({
+  title,
+  question,
+  monthMode = 'select',
+}: {
+  title: string;
+  question: string;
+  monthMode?: MonthMode;
+}) {
+  const {
+    meta,
+    source,
+    generatedAt,
+    months,
+    selectedMonth,
+    setSelectedMonth,
+    liveLoading,
+    loadLive,
+  } = useDashboardData();
+
+  return (
+    <header className="page-header">
+      <div>
+        <h1>{title}</h1>
+        <p>{question}</p>
+      </div>
+      <div className="header-controls">
+        <span className={source === 'live' ? 'source-chip source-chip-live' : 'source-chip'}>
+          {source === 'live' ? 'Live' : 'Snapshot'}
+          {generatedAt ? ` vom ${formatDateTime(generatedAt)}` : ''}
+        </span>
+        {monthMode === 'stichtag' ? (
+          <span className="source-chip" title="Diese Seite gilt immer zum Stichtag">
+            Stichtag {meta ? formatDate(meta.data_as_of) : '–'}
+          </span>
+        ) : monthMode === 'total' ? (
+          <span className="source-chip" title="Diese Seite zeigt den Gesamtzeitraum, wie ihn die Views liefern">
+            Gesamtzeitraum
+          </span>
+        ) : (
+          <select
+            className="month-select"
+            value={selectedMonth ?? ''}
+            onChange={(event) => setSelectedMonth(event.target.value)}
+            aria-label="Monat auswählen"
+            disabled={months.length === 0}
+          >
+            <option value={TOTAL_PERIOD}>Gesamtzeitraum</option>
+            {months.map((month) => (
+              <option key={month} value={month}>
+                {formatMonthLabel(month)}
+              </option>
+            ))}
+          </select>
+        )}
+        <button
+          type="button"
+          className="button-primary"
+          onClick={() => void loadLive()}
+          disabled={liveLoading}
+        >
+          {liveLoading ? 'Lädt …' : 'Live laden'}
+        </button>
+      </div>
+    </header>
+  );
+}

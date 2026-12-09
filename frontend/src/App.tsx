@@ -1,0 +1,94 @@
+// App-Shell: Banner, Navigation, Seitenkopf und Seiteninhalt per Hash-Routing.
+
+import { Banner } from './components/Banner';
+import { Nav, type NavItem } from './components/Nav';
+import { PageHeader } from './components/PageHeader';
+import { useDashboardData } from './data/DashboardDataProvider';
+import { useHashRoute } from './lib/router';
+import { AdsPage } from './pages/AdsPage';
+import { ContributionMarginPage } from './pages/ContributionMarginPage';
+import { OverviewPage } from './pages/OverviewPage';
+import { QualityPage } from './pages/QualityPage';
+import { ReturnsPage } from './pages/ReturnsPage';
+import { StockPage } from './pages/StockPage';
+
+interface PageDef extends NavItem {
+  question: string;
+  /** Wie der Kopf rechts den Zeitraum anzeigt (Auswahl, Stichtag, Gesamtzeitraum). */
+  monthMode?: 'select' | 'stichtag' | 'total';
+  content: () => React.ReactNode;
+}
+
+const PAGES: PageDef[] = [
+  {
+    id: 'ueberblick',
+    label: 'Überblick',
+    question: 'Wie läuft es diesen Monat?',
+    content: () => <OverviewPage />,
+  },
+  {
+    id: 'deckungsbeitrag',
+    label: 'Deckungsbeitrag',
+    question: 'Womit verdienen wir wirklich Geld?',
+    content: () => <ContributionMarginPage />,
+  },
+  {
+    id: 'lager',
+    label: 'Lager',
+    question: 'Was geht bald aus, was liegt zu lange?',
+    monthMode: 'stichtag',
+    content: () => <StockPage />,
+  },
+  {
+    id: 'werbung',
+    label: 'Werbung',
+    question: 'Lohnt sich die Werbung?',
+    content: () => <AdsPage />,
+  },
+  {
+    id: 'retouren',
+    label: 'Retouren',
+    question: 'Wo kommen Retouren her?',
+    monthMode: 'total',
+    content: () => <ReturnsPage />,
+  },
+  {
+    id: 'datenqualitaet',
+    label: 'Datenqualität',
+    question: 'Können wir den Zahlen trauen?',
+    monthMode: 'stichtag',
+    content: () => <QualityPage />,
+  },
+];
+
+const DEFAULT_PAGE = PAGES[0];
+
+export function App() {
+  const route = useHashRoute();
+  const page = PAGES.find((candidate) => candidate.id === route) ?? DEFAULT_PAGE;
+
+  return (
+    <>
+      <Banner />
+      <div className="layout">
+        <Nav items={PAGES} current={page.id} />
+        <main className="main">
+          <PageHeader title={page.label} question={page.question} monthMode={page.monthMode} />
+          <LiveErrorBox />
+          <div className="page-content">{page.content()}</div>
+        </main>
+      </div>
+    </>
+  );
+}
+
+/** Meldung, wenn "Live laden" fehlgeschlagen ist – der Snapshot bleibt sichtbar. */
+function LiveErrorBox() {
+  const { liveError } = useDashboardData();
+  if (!liveError) return null;
+  return (
+    <div className="hint-box hint-box-error" role="alert">
+      {liveError}
+    </div>
+  );
+}

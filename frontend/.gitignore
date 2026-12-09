@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.env.local
+.env.*.local
+
+# Dev-Snapshot aus der lokalen DB, bis der echte Snapshot-Export (D1) liegt.
+# Siehe README.md, "Daten für die Entwicklung".
+public/data-dev/

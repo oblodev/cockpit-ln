@@ -1,0 +1,713 @@
+/* Daten-Cockpit – Gestaltung wie im Mockup:
+   Hintergrund #FBF7F2, Akzent #2F5D62, Schrift Figtree. */
+
+:root {
+  --bg: #FBF7F2;
+  --panel: #FFFFFF;
+  --border: #E8E1D7;
+  --border-strong: #D9D1C5;
+  --text: #2B2825;
+  --muted: #6B645C;
+  --accent: #2F5D62;
+  --accent-dark: #1F4246;
+  --banner-bg: #F1EBE2;
+  --nav-active: #EFE9E0;
+  --good: #3E6B4A;
+  --bad: #A63D2F;
+  --warn: #9A5B13;
+  --bar-margin: #C9A27E;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Figtree', system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* ---- Banner ---- */
+
+.banner {
+  background: var(--banner-bg);
+  color: var(--text);
+  padding: 8px 24px;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+}
+
+.banner-stand {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* ---- Layout ---- */
+
+.layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  min-height: 900px;
+}
+
+/* ---- Navigation ---- */
+
+.nav {
+  flex: 1 1 200px;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.nav-title {
+  font-weight: 600;
+  font-size: 18px;
+  letter-spacing: -0.3px;
+  padding: 0 12px;
+}
+
+.nav-subtitle {
+  color: var(--muted);
+  font-size: 12px;
+  padding: 0 12px 16px;
+}
+
+.nav-link {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 3px;
+  color: var(--text);
+  text-decoration: none;
+}
+
+.nav-link:hover {
+  background: var(--nav-active);
+  color: var(--accent-dark);
+}
+
+.nav-link-active {
+  background: var(--nav-active);
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+
+.nav-number {
+  font-size: 12px;
+  color: var(--muted);
+  margin-right: 10px;
+}
+
+/* ---- Hauptbereich ---- */
+
+.main {
+  flex: 20 1 560px;
+  min-width: 0;
+  padding: 40px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.page-content {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.page-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.page-header h1 {
+  margin: 0;
+  font-size: 34px;
+  font-weight: 500;
+  letter-spacing: -0.6px;
+}
+
+.page-header p {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.header-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.source-chip {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.source-chip-live::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--good);
+  margin-right: 6px;
+}
+
+.month-select,
+.button-primary {
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--panel);
+  font: inherit;
+  color: var(--text);
+}
+
+.button-primary {
+  border: 0;
+  padding: 0 16px;
+  background: var(--accent);
+  color: #FFFFFF;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.button-primary:hover {
+  background: var(--accent-dark);
+}
+
+.button-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* ---- Karten ---- */
+
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 16px;
+}
+
+.placeholder-card {
+  padding: 24px;
+}
+
+/* ---- Empfehlungen ---- */
+
+.recommendations {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.recommendation-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.recommendation-area {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.area-margin {
+  color: var(--bad);
+}
+
+.area-stock,
+.area-ads {
+  color: var(--warn);
+}
+
+.area-other {
+  color: var(--muted);
+}
+
+.recommendation-title {
+  font-weight: 600;
+}
+
+.recommendation-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.recommendation-placeholder {
+  grid-column: 1 / -1;
+}
+
+/* ---- KPI-Kacheln ---- */
+
+.kpi-tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.kpi-label {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.kpi-value {
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.4px;
+  margin-top: 4px;
+}
+
+.kpi-sub {
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.kpi-sub-good {
+  color: var(--good);
+}
+
+.kpi-sub-bad {
+  color: var(--bad);
+}
+
+.kpi-sub-neutral {
+  color: var(--muted);
+}
+
+/* ---- Hinweise ---- */
+
+.hint-box {
+  background: #FDF6EC;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 12px 16px;
+  font-size: 13px;
+  color: var(--warn);
+}
+
+.hint-box-error {
+  background: #FBEFEC;
+  color: var(--bad);
+}
+
+/* ---- Chart ---- */
+
+.chart-card {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.chart-card h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+/* ---- Formelzeile, Filter ---- */
+
+.formula-line {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.filter-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.filter-item select {
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 3px;
+  background: var(--panel);
+  font: inherit;
+  color: var(--text);
+}
+
+/* ---- Abschnitte mit Titel + Notiz ---- */
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.section-note {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* ---- Tabellen ---- */
+
+.table-wrap {
+  overflow: auto;
+  max-height: 520px;
+  border-top: 1px solid var(--border);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+thead th {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  text-align: left;
+  color: var(--muted);
+  font-weight: 500;
+  padding: 8px;
+  border-bottom: 1px solid var(--border);
+  z-index: 1;
+}
+
+tbody td {
+  padding: 8px;
+  border-bottom: 1px solid #F1ECE4;
+  vertical-align: top;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cell-strong {
+  font-weight: 600;
+}
+
+.cell-sub {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.text-bad {
+  color: var(--bad);
+}
+
+.text-warn {
+  color: var(--warn);
+}
+
+/* ---- Lager-Status ---- */
+
+.status-kritisch {
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.status-warnung {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.status-ueberbestand {
+  color: var(--warn);
+}
+
+.status-ok {
+  color: var(--muted);
+}
+
+/* ---- Drei Kacheln (Lager) ---- */
+
+.kpi-tiles-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+/* ---- Vier Kacheln (Retouren) ---- */
+
+.kpi-tiles-four {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* ---- Werbung: Marktplatz-Karten, Formeln ---- */
+
+.formula-block {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+  line-height: 1.5;
+}
+
+.mp-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.mp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.mp-card-title {
+  font-weight: 600;
+  font-size: 15px;
+}
+
+.mp-card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.mp-card-value {
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.3px;
+  margin-top: 2px;
+}
+
+/* ACoS-Balken je Marktplatz: Breite = ACoS bis 50 %, Strich bei 25 % (Ziel) */
+
+.mp-bar-track {
+  position: relative;
+  height: 10px;
+  background: #F1ECE4;
+  border-radius: 5px;
+}
+
+.mp-bar-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 5px;
+  background: var(--accent);
+}
+
+.mp-bar-bad {
+  background: var(--bad);
+}
+
+.mp-bar-marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: 50%;
+  border-left: 2px solid #2B2825;
+}
+
+.mp-note {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+/* ---- Retouren: Heatmap, Gründe ---- */
+
+.returns-layout {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  align-items: flex-start;
+}
+
+.returns-layout > section {
+  flex: 3 1 480px;
+  min-width: 0;
+}
+
+.returns-layout > section:last-child {
+  flex: 2 1 300px;
+}
+
+.heat-table {
+  border-collapse: separate;
+  border-spacing: 4px;
+}
+
+.heat-table thead th {
+  background: transparent;
+  border-bottom: 1px solid var(--border);
+}
+
+.heat-cell {
+  border-radius: 3px;
+  text-align: center;
+}
+
+.heat-high {
+  background: var(--bad);
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.heat-mid {
+  background: #EDCFC6;
+  font-weight: 500;
+}
+
+.heat-low {
+  background: #F6E6E0;
+}
+
+.heat-none {
+  background: #FBF7F2;
+}
+
+.heat-empty {
+  background: transparent;
+  color: var(--muted);
+}
+
+.reason-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 8px;
+}
+
+.reason-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.reason-track {
+  height: 8px;
+  background: #F1ECE4;
+  border-radius: 4px;
+  margin-top: 4px;
+}
+
+.reason-bar {
+  height: 8px;
+  background: var(--accent);
+  border-radius: 4px;
+}
+
+/* ---- Datenqualität: Ampel, Prüfungstabelle ---- */
+
+.counter-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.status-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  flex: none;
+}
+
+.check-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+.check-status .status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+}
+
+.check-row {
+  cursor: pointer;
+}
+
+.check-row:hover td {
+  background: #F8F4EE;
+}
+
+.check-row-active td {
+  background: var(--nav-active);
+}
+
+.qa-status {
+  font-weight: 600;
+}
+
+.qa-status-rot {
+  color: var(--bad);
+}
+
+.qa-status-gelb {
+  color: var(--warn);
+}
+
+.qa-status-gruen {
+  color: var(--good);
+}
+
+.text-good {
+  color: var(--good);
+}
+
+.text-muted {
+  color: var(--muted);
+}
+
+.table-wrap-tall {
+  max-height: none;
+}
+
+/* ---- Kleine Bildschirme ---- */
+
+@media (max-width: 1100px) {
+  .recommendations,
+  .kpi-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .main {
+    padding: 24px 16px;
+  }
+
+  .recommendations,
+  .kpi-tiles {
+    grid-template-columns: 1fr;
+  }
+}
