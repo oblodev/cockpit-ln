@@ -23,5 +23,6 @@ testpaths = ["tests"]
 
 [dependency-groups]
 dev = [
+    "azure-functions>=1.26.0",
     "pytest>=9.2.0",
 ]

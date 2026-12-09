@@ -1,0 +1,6 @@
+# Python packages of the Function App (installed by the Azure build, not locally).
+# cockpit_db is not a package from PyPI: scripts/build-api.sh copies it into api/
+# before the deployment (see docs/ENTSCHEIDUNGEN.md, entry 32).
+azure-functions>=1.26.0
+pyodbc>=5.2.0
+python-dotenv>=1.2.0

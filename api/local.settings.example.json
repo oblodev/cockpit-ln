@@ -1,0 +1,13 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "AzureWebJobsStorage": "",
+    "DB_HOST": "127.0.0.1",
+    "DB_PORT": "1433",
+    "DB_NAME": "DatenCockpit",
+    "DB_USER": "sa",
+    "DB_PASSWORD": "<gleiches-passwort-wie-in-.env>",
+    "DB_TRUST_SERVER_CERTIFICATE": "yes"
+  }
+}
