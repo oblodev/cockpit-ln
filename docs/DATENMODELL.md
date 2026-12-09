@@ -21,7 +21,7 @@ flowchart LR
 | `etl` | Stored Procedures, die aus `stg` die Tabellen in `dim` und `core` füllen, und das Lauf-Protokoll `etl.load_log`. |
 | `dim` | Stammdaten: Länder, Marktplätze, erlaubte Kanäle, Produkte, Versandpauschalen, Kalender. |
 | `core` | Bereinigte Fakten mit sauberen Typen, Schlüsseln und Fremdschlüsseln auf `dim`. Grundlage aller Kennzahlen. |
-| `rpt` | Kennzahlen-Views für API und Dashboard (ab B5). |
+| `rpt` | Kennzahlen-Views für API und Dashboard. Formeln und Annahmen: `docs/KENNZAHLEN.md`. |
 | `qa` | Plausibilitätsprüfungen mit Ampel (Meilenstein 3). |
 
 ## stg – Rohdaten
@@ -64,6 +64,21 @@ Jede Tabelle hat zusätzlich `stg_id` (technischer Schlüssel), `loaded_at` (Lad
 | `core.sales_plan` | Plan für Nettoumsatz und Deckungsbeitrag | ein Monat und Marktplatz | `month_start`, `marketplace_code` |
 
 Fremdschlüssel sichern, dass in `core` nur bekannte Produkte, Tage im Kalender und erlaubte Kombinationen aus Marktplatz und Lieferland stehen. Zwischen den Fakten-Tabellen (z. B. Retoure → Bestellung) gibt es bewusst keine Fremdschlüssel: Fehlende Gegenstücke sollen in `qa` sichtbar werden, statt das Laden abzubrechen.
+
+## rpt – Kennzahlen-Views
+
+Views auf `dim`/`core`, angelegt in `sql/05_views_rpt.sql` (mit `db-init.sh`). Formeln und Annahmen stehen in `docs/KENNZAHLEN.md`.
+
+| View | Zweck | Eine Zeile = |
+|---|---|---|
+| `rpt.v_contribution_margin` | DB-Bausteine (Umsatz, Einkaufspreis, Gebühren, Versand, Werbung, Retouren) für den Wasserfall | ein Monat, Marktplatz, Lieferland, SKU |
+| `rpt.v_stock_coverage` | Bestand, Reichweite, Ausverkaufsdatum, Status am Stichtag | eine SKU |
+| `rpt.v_ad_efficiency` | Werbekennzahlen je Kampagne (Spend, Werbeumsatz, CTR, ACoS, Flag über Ziel, Datenstand Werbung) | ein Monat, Marktplatz, Kampagne |
+| `rpt.v_ad_tacos` | TACoS (Spend ÷ Gesamtumsatz netto) mit Datenstand Werbung | ein Monat, Marktplatz |
+| `rpt.v_return_rate` | Verkaufte/retournierte Stück, Retourenquote, häufigster Grund | eine SKU, Marktplatz |
+| `rpt.v_return_reasons` | Stück und Anteil je Retourengrund | eine SKU, Marktplatz, Grund |
+| `rpt.v_plan_actual` | Soll-Ist für Umsatz und DB mit Abweichung in % | ein Monat, Marktplatz |
+| `rpt.v_kpi_month` | Monatsübersicht (Umsatz, DB, Werbung, Retouren, Datenstand Werbung) für die Überblicksseite | ein Monat |
 
 ## etl – Bereinigungsregeln
 
