@@ -185,3 +185,9 @@ Sperrig sind die Brotkästen (`parcel_class = bulky` in `products.csv`). Bei Ret
 
 **Warum:** Ein Faktor 100 ist eindeutig ein Eingabefehler; der richtige Wert ist bekannt, also wird korrigiert statt verworfen, und die Bestellung zählt weiter für Umsatz und Abgleich (Settlement und Buchhaltung enthalten den richtigen Preis). Unklare Abweichungen rät `etl` nicht, die meldet `qa` (Meilenstein 3). Beim Datum zählt der Geschäftstag in Deutschland wie bei Otto und bol.com; eine Bestellung um 22:30 UTC am 30. Juni gehört in den Juli. In den synthetischen Daten liegen alle Bestellungen zwischen 6 und 22 Uhr, die Umrechnung ändert dort kein Datum; ein Test prüft den Grenzfall mit einer eingeschleusten Zeile.
 
+
+## 29. Autocommit bei jeder Verbindung ausdrücklich setzen
+
+**Entscheidung:** `cockpit_db.get_connection` setzt nach dem Verbindungsaufbau `conn.autocommit` ausdrücklich auf den gewünschten Wert. Das Connection-Pooling von pyodbc bleibt eingeschaltet.
+
+**Warum:** Mit Pooling bekommt eine neue Verbindung oft die physische Verbindung eines früheren Nutzers. Hatte dieser Autocommit ausgeschaltet (z. B. der Loader), schaltet `pyodbc.connect(autocommit=True)` es nicht wieder ein: Die Sitzung läuft dann unbemerkt in einer Transaktion, die nie committet wird. Ihre Sperren blockieren andere Verbindungen, und am Ende wird alles zurückgerollt (gefunden bei C1, betraf die etl-Läufe in den Test-Fixtures und hätte später die API getroffen). Das ausdrückliche Setzen behebt den Fehler an der einen Stelle, über die alle Verbindungen laufen, ohne auf das Pooling zu verzichten. Ein Regressionstest in `tests/test_db_connection.py` prüft den Fall; eine nicht committete Verbindung mit `autocommit=False` wird beim Schließen sauber zurückgerollt.

@@ -118,7 +118,7 @@ def get_connection(settings: DbSettings | None = None, *, autocommit: bool = Fal
     try:
         # The connection string is passed directly and not kept in a local
         # variable, so it cannot show up in tracebacks with local variables.
-        return pyodbc.connect(
+        conn = pyodbc.connect(
             build_connection_string(settings),
             autocommit=autocommit,
             timeout=LOGIN_TIMEOUT_SECONDS,
@@ -132,3 +132,15 @@ def get_connection(settings: DbSettings | None = None, *, autocommit: bool = Fal
             f"Verbindung zu {settings.host}:{settings.port}, Datenbank {settings.database}, "
             f"Benutzer {settings.user} fehlgeschlagen: {message}"
         ) from None
+
+    # ODBC connection pooling (pyodbc.pooling, on by default) can hand out a
+    # physical connection whose autocommit an earlier user switched off.
+    # pyodbc.connect(autocommit=True) does not switch it on again, so the session
+    # would silently run in an implicit transaction that is never committed.
+    # Setting the attribute explicitly fixes the state in both directions.
+    try:
+        conn.autocommit = autocommit
+    except pyodbc.Error:
+        conn.close()
+        raise
+    return conn
