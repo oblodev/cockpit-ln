@@ -21,3 +21,13 @@ export function shouldResetSelection(
   if (selectedMonth === TOTAL_PERIOD) return false;
   return selectedMonth === null || !months.includes(selectedMonth);
 }
+
+/**
+ * Effektiver Monat für reine Monatsseiten (z. B. Überblick): dort gibt es
+ * "Gesamtzeitraum" nicht – die globale Auswahl bleibt trotzdem unangetastet,
+ * angezeigt wird in dem Fall der letzte Monat.
+ */
+export function effectiveMonth(selectedMonth: string | null, months: string[]): string | null {
+  if (isRealMonth(selectedMonth)) return selectedMonth;
+  return months.length > 0 ? months[months.length - 1] : null;
+}

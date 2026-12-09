@@ -6,7 +6,7 @@ import { useMemo } from 'react';
 import { EChart } from '../components/EChart';
 import { KpiTile } from '../components/KpiTile';
 import { RecommendationCard } from '../components/RecommendationCard';
-import { useDashboardData, TOTAL_PERIOD } from '../data/DashboardDataProvider';
+import { useDashboardData } from '../data/DashboardDataProvider';
 import {
   formatDate,
   formatEuro,
@@ -16,6 +16,8 @@ import {
   formatPercentSigned,
   formatPpChange,
 } from '../lib/format';
+import { asFlag } from '../lib/flags';
+import { effectiveMonth } from '../lib/period';
 import {
   planTotalsByMonth,
   previousMonthStart,
@@ -42,13 +44,15 @@ export function OverviewPage() {
     [planRows],
   );
 
-  const month = selectedMonth !== null && selectedMonth !== TOTAL_PERIOD ? selectedMonth : null;
+  // Reine Monatsseite: "Gesamtzeitraum" gibt es hier nicht – steht die globale
+  // Auswahl darauf (von anderen Seiten), zeigen wir den letzten Monat,
+  // ohne die Auswahl selbst zu ändern.
+  const month = effectiveMonth(selectedMonth, months);
   const kpi = month ? kpiByMonth.get(month) ?? null : null;
   const plan = month ? planTotals.get(month) ?? null : null;
   const prevKpi = month ? kpiByMonth.get(previousMonthStart(month)) ?? null : null;
   const tacos = month && tacosRows ? tacosForMonth(tacosRows, month) : [];
-  const totalPeriod = selectedMonth === TOTAL_PERIOD;
-  const returnDataMature = kpi?.return_data_mature !== false;
+  const returnDataMature = asFlag(kpi?.return_data_mature) !== false;
 
   if (loading) {
     return <div className="card placeholder-card">Daten werden geladen …</div>;
@@ -177,7 +181,9 @@ export function OverviewPage() {
             kpi?.return_rate != null && kpi.return_rate_change_pp != null ? (
               <>
                 {formatPpChange(kpi.return_rate_change_pp)} zum Vormonat
-                {!returnDataMature ? ' · Monat noch nicht abgeschlossen' : ''}
+                {!returnDataMature
+                  ? ' · Retouren noch nicht vollständig: Rückgabefrist (30 Tage) für späte Bestellungen läuft noch'
+                  : ''}
               </>
             ) : prevKpi?.returned_units != null ? (
               <>Vormonat: {formatNumber(prevKpi.returned_units)}</>
@@ -200,13 +206,6 @@ export function OverviewPage() {
           }
         />
       </section>
-
-      {totalPeriod && (
-        <div className="hint-box" role="status">
-          Gesamtzeitraum gewählt – die Kacheln benötigen einen Monat.
-          Bitte oben einen Monat auswählen.
-        </div>
-      )}
 
       {kpi?.ad_data_complete === false && (
         <div className="hint-box" role="status">

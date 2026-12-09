@@ -2,11 +2,14 @@
 // Monatsauswahl (mit "Gesamtzeitraum") und Button "Live laden".
 // Auf Stichtag-Seiten (Lager, Datenqualität) steht der Stichtag statt der
 // Auswahl, auf Gesamtzeitraum-Seiten (Retouren) ein fester Hinweis.
+// Reine Monatsseiten ("select-month", Überblick) bieten "Gesamtzeitraum"
+// nicht an und zeigen stattdessen den letzten Monat.
 
 import { useDashboardData, TOTAL_PERIOD } from '../data/DashboardDataProvider';
 import { formatDate, formatDateTime, formatMonthLabel } from '../lib/format';
+import { effectiveMonth } from '../lib/period';
 
-export type MonthMode = 'select' | 'stichtag' | 'total';
+export type MonthMode = 'select' | 'select-month' | 'stichtag' | 'total';
 
 export function PageHeader({
   title,
@@ -50,12 +53,16 @@ export function PageHeader({
         ) : (
           <select
             className="month-select"
-            value={selectedMonth ?? ''}
+            value={
+              monthMode === 'select-month'
+                ? effectiveMonth(selectedMonth, months) ?? ''
+                : selectedMonth ?? ''
+            }
             onChange={(event) => setSelectedMonth(event.target.value)}
             aria-label="Monat auswählen"
             disabled={months.length === 0}
           >
-            <option value={TOTAL_PERIOD}>Gesamtzeitraum</option>
+            {monthMode === 'select' && <option value={TOTAL_PERIOD}>Gesamtzeitraum</option>}
             {months.map((month) => (
               <option key={month} value={month}>
                 {formatMonthLabel(month)}

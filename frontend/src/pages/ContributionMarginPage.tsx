@@ -16,6 +16,7 @@ import {
 } from '../lib/format';
 import {
   filterMarginRows,
+  immatureMonthStarts,
   incompleteAdData,
   marginCountries,
   marginTableRows,
@@ -36,6 +37,7 @@ export function ContributionMarginPage() {
   const { rows, selectedMonth, loading, loadError } = useDashboardData();
   const cm = rows['rpt.v_contribution_margin'];
   const cmTotal = rows['rpt.v_contribution_margin_total'];
+  const kpiRows = rows['rpt.v_kpi_month'];
 
   // Monat kommt aus der globalen Monatsauswahl im Kopf ("Gesamtzeitraum"
   // aggregiert über alle Monate). Im Gesamtzeitraum liefert
@@ -66,6 +68,12 @@ export function ContributionMarginPage() {
   const tableRows = useMemo(() => marginTableRows(filtered), [filtered]);
   const adDataUntil = useMemo(() => incompleteAdData(filtered), [filtered]);
   const immatureReturns = useMemo(() => returnsImmature(filtered), [filtered]);
+  // Im Gesamtzeitraum tragen die Zeilen das Reife-Flag nicht (D1c) – die
+  // unreifen Monate kommen aus rpt.v_kpi_month.
+  const immatureTotalMonths = useMemo(
+    () => (singleMonth ? [] : immatureMonthStarts(kpiRows ?? [])),
+    [singleMonth, kpiRows],
+  );
 
   if (loading) return <div className="card placeholder-card">Daten werden geladen …</div>;
   if (loadError) return <div className="card placeholder-card">{loadError}</div>;
@@ -115,9 +123,18 @@ export function ContributionMarginPage() {
 
       {immatureReturns && (
         <div className="hint-box" role="status">
-          Retouren unvollständig: Der Monat ist noch nicht abgeschlossen
-          (return_data_mature = false) – die Retourenquote ist zu niedrig,
-          der Deckungsbeitrag entsprechend zu hoch.
+          Retouren noch nicht vollständig: Die Rückgabefrist (30 Tage) für späte
+          Bestellungen läuft noch – die Retourenquote dieses Monats ist zu
+          niedrig, der Deckungsbeitrag entsprechend zu hoch.
+        </div>
+      )}
+
+      {!singleMonth && immatureTotalMonths.length > 0 && (
+        <div className="hint-box" role="status">
+          Retouren noch nicht vollständig: Für{' '}
+          {immatureTotalMonths.map((month) => formatMonthLabel(month)).join(', ')} läuft
+          die Rückgabefrist (30 Tage) für späte Bestellungen noch – deren
+          Retourenquote ist zu niedrig, der Deckungsbeitrag entsprechend zu hoch.
         </div>
       )}
 

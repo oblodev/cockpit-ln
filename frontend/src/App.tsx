@@ -14,8 +14,8 @@ import { StockPage } from './pages/StockPage';
 
 interface PageDef extends NavItem {
   question: string;
-  /** Wie der Kopf rechts den Zeitraum anzeigt (Auswahl, Stichtag, Gesamtzeitraum). */
-  monthMode?: 'select' | 'stichtag' | 'total';
+  /** Wie der Kopf rechts den Zeitraum anzeigt (Auswahl, Monatsauswahl ohne Gesamtzeitraum, Stichtag, Gesamtzeitraum). */
+  monthMode?: 'select' | 'select-month' | 'stichtag' | 'total';
   content: () => React.ReactNode;
 }
 
@@ -24,6 +24,7 @@ const PAGES: PageDef[] = [
     id: 'ueberblick',
     label: 'Überblick',
     question: 'Wie läuft es diesen Monat?',
+    monthMode: 'select-month',
     content: () => <OverviewPage />,
   },
   {

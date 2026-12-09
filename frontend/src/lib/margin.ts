@@ -181,3 +181,16 @@ export function returnsImmature(
 ): boolean {
   return rows.some((row) => asFlag(row.return_data_mature) === false);
 }
+
+/**
+ * Monate mit noch nicht gereiften Retouren (return_data_mature = false),
+ * z. B. aus rpt.v_kpi_month. Dient dem Hinweis im Gesamtzeitraum: Die
+ * Gesamtzeitraum-Zeilen selbst tragen das Flag nicht (D1c).
+ */
+export function immatureMonthStarts(
+  rows: { month_start: string; return_data_mature?: boolean | number | null }[],
+): string[] {
+  return rows
+    .filter((row) => asFlag(row.return_data_mature) === false)
+    .map((row) => row.month_start);
+}

@@ -71,6 +71,7 @@ describe('columnLabel', () => {
   it('übersetzt bekannte Spalten lesbar und lässt unbekannte unverändert', () => {
     expect(columnLabel('marketplace_net_revenue')).toBe('Marktplatz-Report');
     expect(columnLabel('loaded_at')).toBe('Geladen am');
+    expect(columnLabel('snapshot_date')).toBe('Tag');
     expect(columnLabel('unbekannt')).toBe('unbekannt');
   });
 });
@@ -96,8 +97,12 @@ describe('detailColumns', () => {
 });
 
 describe('formatQaValue', () => {
+  it('formatiert Abweichungen mit Vorzeichen, passend zum Befundsatz', () => {
+    expect(formatQaValue('deviation', 0.042)).toBe('+4,2 %');
+    expect(formatQaValue('deviation', -0.042)).toBe('−4,2 %');
+  });
+
   it('formatiert Anteils-Spalten als Prozent', () => {
-    expect(formatQaValue('deviation', 0.042)).toBe('4,2 %');
     expect(formatQaValue('share', 0.28)).toBe('28,0 %');
   });
 
@@ -111,14 +116,17 @@ describe('formatQaValue', () => {
     expect(formatQaValue('affected_rows', 3)).toBe('3');
   });
 
+  it('formatiert Monatsspalten als 08/2026 statt 01.08.2026', () => {
+    expect(formatQaValue('month_start', '2026-08-01')).toBe('08/2026');
+  });
+
   it('formatiert ISO-Datum-Strings als Datum und Booleans als ja/nein', () => {
     expect(formatQaValue('missing_date', '2026-03-14')).toBe('14.03.2026');
     expect(formatQaValue('above_target', true)).toBe('ja');
   });
 
-  it('erkennt Datum-Zeit-Strings (z. B. loaded_at) und zeigt Datum mit Uhrzeit', () => {
-    // loaded_at kommt ohne Zeitzone aus dem Snapshot -> Lokalzeit, unverändert
-    expect(formatQaValue('loaded_at', '2026-11-28T06:00:00')).toBe('28.11.2026, 06:00');
+  it('zeigt loaded_at (UTC ohne Zone) als Wiener Ortszeit', () => {
+    expect(formatQaValue('loaded_at', '2026-11-28T06:00:00')).toBe('28.11.2026, 07:00');
   });
 
   it('formatiert Stückzahlen ohne Nachkommastellen', () => {

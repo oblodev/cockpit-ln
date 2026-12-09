@@ -2,7 +2,15 @@
 // und die generische Anzeige der Detail-Zeilen (nur Formatierung).
 
 import type { CheckSummaryRow, JsonRow } from '../data/types';
-import { formatDate, formatDateTime, formatEuro, formatNumber, formatPercent } from './format';
+import {
+  formatDate,
+  formatDateTimeVienna,
+  formatEuro,
+  formatMonthYear,
+  formatNumber,
+  formatPercent,
+  formatPercentSigned,
+} from './format';
 
 export type QaStatus = 'rot' | 'gelb' | 'gruen';
 
@@ -70,7 +78,7 @@ export const COLUMN_LABELS: Record<string, string> = {
   accounting_net_revenue: 'Buchhaltung',
   difference_amount: 'Differenz',
   deviation: 'Abweichung',
-  snapshot_date: 'Stichtag',
+  snapshot_date: 'Tag',
   stock_before: 'Bestand vorher',
   stock_after: 'Bestand danach',
   units_sold: 'Verkaufte Stück',
@@ -105,11 +113,16 @@ export function formatQaValue(key: string, value: string | number | boolean | nu
   if (value === null || value === undefined) return '–';
   if (typeof value === 'boolean') return value ? 'ja' : 'nein';
   if (typeof value === 'string') {
-    if (/^\d{4}-\d{2}-\d{2}T/.test(value)) return formatDateTime(value);
+    if (/^\d{4}-\d{2}-\d{2}T/.test(value)) return formatDateTimeVienna(value);
+    if (key === 'month_start') return formatMonthYear(value);
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
     return value;
   }
-  if (/(pct|rate|acos|tacos|deviation|share|margin)/i.test(key)) {
+  // Abweichungen mit Vorzeichen, passend zum Befundsatz (+4,2 % / −4,2 %)
+  if (/deviation/i.test(key)) {
+    return formatPercentSigned(value);
+  }
+  if (/(pct|rate|acos|tacos|share|margin)/i.test(key)) {
     return formatPercent(value);
   }
   if (/(amount|revenue|price|spend|cost|fee)/i.test(key)) {

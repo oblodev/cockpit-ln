@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContributionMarginRow } from '../data/types';
 import {
   filterMarginRows,
+  immatureMonthStarts,
   incompleteAdData,
   marginCountries,
   marginTableRows,
@@ -199,6 +200,27 @@ describe('returnsImmature', () => {
     expect(returnsImmature([cmRow({ sku: 'C', return_data_mature: true })])).toBe(false);
     expect(returnsImmature([cmRow({ sku: 'D' })])).toBe(false);
     expect(returnsImmature([])).toBe(false);
+  });
+});
+
+describe('immatureMonthStarts', () => {
+  it('liefert die Monate mit noch nicht gereiften Retouren (auch als 0)', () => {
+    const rows = [
+      { month_start: '2026-10-01', return_data_mature: true },
+      { month_start: '2026-11-01', return_data_mature: false },
+      { month_start: '2026-12-01', return_data_mature: 0 },
+    ];
+    expect(immatureMonthStarts(rows)).toEqual(['2026-11-01', '2026-12-01']);
+  });
+
+  it('liefert eine leere Liste bei gereiften oder fehlenden Angaben', () => {
+    expect(
+      immatureMonthStarts([
+        { month_start: '2026-10-01', return_data_mature: true },
+        { month_start: '2026-09-01' },
+      ]),
+    ).toEqual([]);
+    expect(immatureMonthStarts([])).toEqual([]);
   });
 });
 

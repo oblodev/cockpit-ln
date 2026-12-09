@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   formatDate,
   formatDateTime,
+  formatDateTimeVienna,
   formatEuro,
   formatMonthLabel,
   formatMonthShort,
+  formatMonthYear,
   formatNumber,
   formatPercent,
   formatPercentSigned,
@@ -23,6 +25,10 @@ describe('formatEuro', () => {
   it('zeigt einen Gedankenstrich für fehlende Werte', () => {
     expect(formatEuro(null)).toBe('–');
     expect(formatEuro(undefined)).toBe('–');
+  });
+
+  it('nutzt das typografische Minus (U+2212) für negative Beträge', () => {
+    expect(formatEuro(-1234.5, 2)).toBe('−1.234,50\u00a0€');
   });
 });
 
@@ -45,8 +51,8 @@ describe('formatPercentSigned', () => {
     expect(formatPercentSigned(0.042)).toBe('+4,2 %');
   });
 
-  it('formatiert negative Abweichungen mit Minus', () => {
-    expect(formatPercentSigned(-0.068)).toBe('-6,8 %');
+  it('formatiert negative Abweichungen mit typografischem Minus', () => {
+    expect(formatPercentSigned(-0.068)).toBe('−6,8 %');
   });
 
   it('zeigt einen Gedankenstrich für fehlende Werte', () => {
@@ -59,8 +65,8 @@ describe('formatPpChange', () => {
     expect(formatPpChange(0.019)).toBe('+1,9 Pp.');
   });
 
-  it('formatiert negative Änderungen mit Minus', () => {
-    expect(formatPpChange(-0.005)).toBe('-0,5 Pp.');
+  it('formatiert negative Änderungen mit typografischem Minus', () => {
+    expect(formatPpChange(-0.005)).toBe('−0,5 Pp.');
   });
 });
 
@@ -68,6 +74,10 @@ describe('formatNumber', () => {
   it('formatiert Zahlen deutsch (Tausenderpunkt, Dezimalkomma)', () => {
     expect(formatNumber(293)).toBe('293');
     expect(formatNumber(1234.5, 1)).toBe('1.234,5');
+  });
+
+  it('nutzt das typografische Minus (U+2212) für negative Zahlen', () => {
+    expect(formatNumber(-12.3, 1)).toBe('−12,3');
   });
 });
 
@@ -84,6 +94,31 @@ describe('formatDate', () => {
 describe('formatDateTime', () => {
   it('formatiert einen ISO-Zeitstempel mit Uhrzeit', () => {
     expect(formatDateTime('2026-12-09T14:32:00Z')).toBe('09.12.2026, 15:32');
+  });
+});
+
+describe('formatMonthYear', () => {
+  it('formatiert month_start als 08/2026 (Monatsspalten der QA-Tabellen)', () => {
+    expect(formatMonthYear('2026-08-01')).toBe('08/2026');
+  });
+
+  it('zeigt einen Gedankenstrich für fehlende Werte', () => {
+    expect(formatMonthYear(null)).toBe('–');
+  });
+});
+
+describe('formatDateTimeVienna', () => {
+  it('liest Werte ohne Zeitzone als UTC und zeigt Wiener Ortszeit', () => {
+    expect(formatDateTimeVienna('2026-12-09T13:29:58')).toBe('09.12.2026, 14:29');
+  });
+
+  it('erkennt bestehende Zeitzonenangaben (Z oder Offset)', () => {
+    expect(formatDateTimeVienna('2026-12-09T14:32:00Z')).toBe('09.12.2026, 15:32');
+    expect(formatDateTimeVienna('2026-12-09T16:32:00+02:00')).toBe('09.12.2026, 15:32');
+  });
+
+  it('zeigt einen Gedankenstrich für fehlende Werte', () => {
+    expect(formatDateTimeVienna(null)).toBe('–');
   });
 });
 
