@@ -78,10 +78,16 @@ TODO
    ```bash
    docker compose exec -T sqlserver sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -d DatenCockpit -Q "EXEC etl.usp_run_all"'
    ```
-   Schritte 3 und 6–8 auf einmal (Generator → Datenbankobjekte → Loader → etl):
+9. **Snapshot für das Dashboard exportieren:** Schreibt jede `rpt`- und `qa`-View als JSON-Datei nach `frontend/public/data/` (plus `meta.json` mit Datenstand). Das Dashboard liest standardmäßig diesen Snapshot; der Ordner wird mit committet. Format: Abschnitt „Datenvertrag“ in `docs/DATENMODELL.md`.
+   ```bash
+   uv run python -m loader.export_snapshot
+   ```
+   Schritte 3 und 6–9 auf einmal (Generator → Datenbankobjekte → Loader → etl → Snapshot):
    ```bash
    ./scripts/run-all.sh
    ```
+
+**API (lesend, für „Live laden“):** liegt in `api/` (Azure Functions, Python) und liefert je View dasselbe JSON wie der Snapshot (`GET /api/views/rpt.v_kpi_month`, `GET /api/health`). Getestet wird sie lokal ohne Azure-Werkzeuge mit `uv run pytest tests/test_api.py`. Details: `api/README.md`.
 
 **Datenbank stoppen:** `./scripts/db-stop.sh` statt `docker compose stop`. Das Skript fährt SQL Server per T-SQL-Befehl `SHUTDOWN` sauber herunter; `docker compose stop` würde SQL Server in diesem Container hart beenden, und beim nächsten Start müsste die Datenbank erst wiederhergestellt werden.
 

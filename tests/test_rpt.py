@@ -7,7 +7,8 @@ stable (fixed seed, generator/config.py):
   TF-ES-750 = Trinkflasche Edelstahl 750 ml
 """
 
-from decimal import Decimal
+import datetime as dt
+from decimal import ROUND_HALF_UP, Decimal
 
 import pytest
 
@@ -73,7 +74,7 @@ def test_thermobecher_herbst_acos_above_target(conn):
     # Insight 3: the autumn campaign burns money (Sep-Nov combined ACoS ~47 %).
     rows = conn.cursor().execute(
         "SELECT CAST(SUM(spend) / SUM(ad_sales_net) AS decimal(10, 4)) AS acos, "
-        "       MIN(above_target) AS all_above "
+        "       MIN(CAST(above_target AS int)) AS all_above "
         "FROM rpt.v_ad_efficiency "
         "WHERE campaign_name = N'Thermobecher Herbst' AND marketplace_code = 'AMAZON' "
         "AND month_start IN ('2026-09-01', '2026-10-01', '2026-11-01')").fetchone()
@@ -164,3 +165,210 @@ def test_return_reason_shares_sum_to_one(conn):
         "SELECT sku, marketplace_code, SUM(share) FROM rpt.v_return_reasons "
         "GROUP BY sku, marketplace_code").fetchall()
     assert shares and all(abs(r[2] - Decimal("1")) < Decimal("0.0001") for r in shares)
+
+
+def test_recommendations_hit_the_built_in_insights(conn):
+    # the three rules find the three insights of the data set (none of them is hard-coded)
+    rows = conn.cursor().execute(
+        "SELECT [rank], area, month_start, title, [text], metric_value, metric_unit, sku, campaign_name, "
+        "marketplace_code FROM rpt.v_recommendations ORDER BY [rank]").fetchall()
+    assert [(r.rank, r.area) for r in rows] == [(1, "Deckungsbeitrag"), (2, "Lager"), (3, "Werbung")]
+    as_of = scalar(conn, "SELECT MAX(as_of_date) FROM rpt.v_stock_coverage")
+    assert all(r.month_start == as_of.replace(day=1) for r in rows)
+
+    margin, stock, ads = rows
+    assert (margin.sku, margin.marketplace_code, margin.metric_unit) == ("BK-BA", "BOL", "EUR")
+    assert margin.metric_value < 0
+    assert margin.title == "Brotkasten Bambus auf bol.com prüfen"
+    assert "Negativer Deckungsbeitrag (−" in margin.text and "Retourenquote" in margin.text
+
+    coverage, lead_time, stockout = conn.cursor().execute(
+        "SELECT coverage_days, lead_time_days, stockout_date FROM rpt.v_stock_coverage WHERE sku = ?",
+        "TF-ES-750").fetchone()
+    assert (stock.sku, stock.metric_unit, stock.metric_value) == ("TF-ES-750", "Tage", coverage)
+    assert coverage < lead_time
+    assert stock.title == "Trinkflasche Edelstahl 750 ml jetzt nachbestellen"
+    assert stockout.strftime("%d.%m.%Y") in stock.text
+
+    assert (ads.campaign_name, ads.marketplace_code, ads.metric_unit) == ("Thermobecher Herbst", "AMAZON", "Quote")
+    assert ads.metric_value > Decimal("0.25")
+    assert ads.title == "Kampagne „Thermobecher Herbst“ auf Amazon drosseln"
+
+
+def test_kpi_month_totals_match_core(conn):
+    # Totals for the overview tiles. Expected values from core (plan, units, returns
+    # by order month, ad spend by report month, revenue after refunds by order month);
+    # Python only recalculates for control.
+    def by_month(sql):
+        return {r[0]: r[1] for r in conn.cursor().execute(sql).fetchall()}
+
+    month = "DATEFROMPARTS(YEAR({0}), MONTH({0}), 1)"
+    plan_rev = by_month("SELECT month_start, SUM(planned_net_revenue) FROM core.sales_plan GROUP BY month_start")
+    plan_cm = by_month("SELECT month_start, SUM(planned_contribution_margin) FROM core.sales_plan GROUP BY month_start")
+    sold = by_month(f"SELECT {month.format('order_date')}, SUM(quantity) FROM core.order_line "
+                    f"GROUP BY {month.format('order_date')}")
+    revenue = by_month(f"SELECT {month.format('order_date')}, SUM(revenue_net) FROM core.order_line "
+                       f"GROUP BY {month.format('order_date')}")
+    returned = by_month(f"SELECT {month.format('o.order_date')}, SUM(r.quantity) FROM core.return_line r "
+                        "JOIN core.order_line o ON o.order_id = r.order_id AND o.sku = r.sku "
+                        f"GROUP BY {month.format('o.order_date')}")
+    refunds = by_month(f"SELECT {month.format('o.order_date')}, SUM(r.refund_net) FROM core.return_line r "
+                       "JOIN core.order_line o ON o.order_id = r.order_id AND o.sku = r.sku "
+                       f"GROUP BY {month.format('o.order_date')}")
+    spend = by_month(f"SELECT {month.format('report_date')}, SUM(spend) FROM core.ad_daily "
+                     f"GROUP BY {month.format('report_date')}")
+
+    def ratio(a, b):
+        return (Decimal(a) / Decimal(b)).quantize(Decimal("0.0001"), ROUND_HALF_UP)
+
+    def close(actual, expected):
+        return abs(actual - expected) <= Decimal("0.0001")
+
+    rows = conn.cursor().execute("SELECT * FROM rpt.v_kpi_month ORDER BY month_start").fetchall()
+    assert len(rows) == 12
+    previous_rate = None
+    for r in rows:
+        m = r.month_start
+        net = revenue[m] - refunds.get(m, 0)
+        rate = ratio(returned.get(m, 0), sold[m])
+        assert r.net_revenue == net, m
+        assert (r.planned_revenue, r.planned_cm) == (plan_rev[m], plan_cm[m]), m
+        assert close(r.revenue_vs_plan_pct, ratio(net - plan_rev[m], plan_rev[m])), m
+        assert close(r.cm_vs_plan_pct, ratio(r.contribution_margin - plan_cm[m], plan_cm[m])), m
+        assert close(r.tacos, ratio(spend[m], net)), m
+        assert r.units_sold == sold[m] and r.returned_units == returned.get(m, 0), m
+        assert r.return_rate == rate, m
+        assert r.return_rate_prev_month == previous_rate, m
+        if previous_rate is None:
+            assert r.return_rate_change_pp is None
+        else:
+            assert r.return_rate_change_pp == rate - previous_rate, m
+        assert close(r.cm_margin, ratio(r.contribution_margin, net)), m
+        previous_rate = rate
+
+    november = rows[-1]
+    assert str(november.month_start) == "2026-11-01"
+    assert Decimal("0.08") <= november.tacos <= Decimal("0.09")
+    assert november.cm_vs_plan_pct < Decimal("-0.10")  # Black Friday and the Thermobecher campaign
+
+
+def _rows(conn, sql: str) -> dict:
+    """First columns = key, last column = value."""
+    return {tuple(r[:-1]): r[-1] for r in conn.cursor().execute(sql).fetchall()}
+
+
+def _rate(returned, sold) -> Decimal:
+    return (Decimal(returned) / Decimal(sold)).quantize(Decimal("0.0001"), ROUND_HALF_UP)
+
+
+ORDER_MONTH = "DATEFROMPARTS(YEAR(o.order_date), MONTH(o.order_date), 1)"
+
+
+def test_contribution_margin_return_rate_per_row(conn):
+    # Expected from core: returned / sold units per order month x marketplace x country x SKU.
+    key = f"{ORDER_MONTH}, o.marketplace_code, o.country_code, o.sku"
+    sold = _rows(conn, f"SELECT {key}, SUM(o.quantity) FROM core.order_line o GROUP BY {key}")
+    returned = _rows(conn, f"SELECT {key}, SUM(r.quantity) FROM core.return_line r "
+                           f"JOIN core.order_line o ON o.order_id = r.order_id AND o.sku = r.sku GROUP BY {key}")
+    view = _rows(conn, "SELECT month_start, marketplace_code, country_code, sku, return_rate "
+                       "FROM rpt.v_contribution_margin")
+    assert view.keys() == sold.keys()
+    assert all(view[k] == _rate(returned.get(k, 0), sold[k]) for k in sold)
+
+
+def test_return_data_mature_follows_the_return_period(conn):
+    # 30-day return period after the end of the order month must have passed at the Stichtag.
+    as_of = scalar(conn, "SELECT MAX(snapshot_date) FROM core.inventory_snapshot")
+
+    def mature(month_start) -> bool:
+        next_month = (month_start.replace(day=28) + dt.timedelta(days=4)).replace(day=1)
+        return next_month - dt.timedelta(days=1) + dt.timedelta(days=30) <= as_of
+
+    kpi = _rows(conn, "SELECT month_start, return_data_mature FROM rpt.v_kpi_month")
+    assert all(v == mature(k[0]) for k, v in kpi.items())
+    assert kpi[(dt.date(2026, 11, 1),)] is False and kpi[(dt.date(2026, 10, 1),)] is True
+    cm = conn.cursor().execute(
+        "SELECT DISTINCT month_start, return_data_mature FROM rpt.v_contribution_margin").fetchall()
+    assert all(r.return_data_mature == mature(r.month_start) for r in cm)
+    assert len(cm) == 12  # exactly one value per month
+
+
+def test_contribution_margin_total_matches_core_and_months(conn):
+    key = "o.marketplace_code, o.country_code, o.sku"
+    revenue = _rows(conn, f"SELECT {key}, SUM(o.revenue_net) FROM core.order_line o GROUP BY {key}")
+    sold = _rows(conn, f"SELECT {key}, SUM(o.quantity) FROM core.order_line o GROUP BY {key}")
+    returned = _rows(conn, f"SELECT {key}, SUM(r.quantity) FROM core.return_line r "
+                           f"JOIN core.order_line o ON o.order_id = r.order_id AND o.sku = r.sku GROUP BY {key}")
+    months = {tuple(r[:3]): r for r in conn.cursor().execute(
+        "SELECT marketplace_code, country_code, sku, SUM(contribution_margin), SUM(ad_cost), "
+        "SUM(revenue_net_after_refunds) FROM rpt.v_contribution_margin "
+        "GROUP BY marketplace_code, country_code, sku").fetchall()}
+    rows = conn.cursor().execute("SELECT * FROM rpt.v_contribution_margin_total").fetchall()
+    assert len(rows) == len(revenue)
+    for r in rows:
+        k = (r.marketplace_code, r.country_code, r.sku)
+        assert r.revenue_net == revenue[k] and r.units_sold == sold[k], k
+        assert r.return_rate == _rate(returned.get(k, 0), sold[k]), k
+        m = months[k]
+        assert (r.contribution_margin, r.ad_cost) == (m[3], m[4]), k
+        assert abs(r.contribution_margin_ratio - m[3] / m[5]) <= Decimal("0.0001"), k
+        assert r.ad_data_complete == (r.marketplace_code != "BOL"), k  # bol.com November ad data incomplete
+    worst = min(rows, key=lambda r: r.contribution_margin)
+    assert (worst.sku, worst.marketplace_code) == ("BK-BA", "BOL")
+
+
+def test_stock_value_at_purchase_prices(conn):
+    expected = _rows(conn, """
+        SELECT i.sku, CAST(i.quantity_on_hand * p.purchase_price_net AS decimal(18, 2))
+        FROM core.inventory_snapshot i JOIN dim.product p ON p.sku = i.sku
+        WHERE i.snapshot_date = (SELECT MAX(snapshot_date) FROM core.inventory_snapshot)""")
+    view = _rows(conn, "SELECT sku, stock_value_purchase FROM rpt.v_stock_coverage")
+    assert view == expected
+
+
+def test_ad_tacos_has_acos_per_marketplace_and_month(conn):
+    month = "DATEFROMPARTS(YEAR(report_date), MONTH(report_date), 1)"
+    spend = _rows(conn, f"SELECT {month}, marketplace_code, SUM(spend) FROM core.ad_daily "
+                        f"GROUP BY {month}, marketplace_code")
+    sales = _rows(conn, f"SELECT {month}, marketplace_code, SUM(ad_sales_net) FROM core.ad_daily "
+                        f"GROUP BY {month}, marketplace_code")
+    rows = conn.cursor().execute(
+        "SELECT month_start, marketplace_code, ad_sales_net, acos FROM rpt.v_ad_tacos").fetchall()
+    assert len(rows) == len(spend)
+    for r in rows:
+        k = (r.month_start, r.marketplace_code)
+        assert r.ad_sales_net == sales[k]
+        assert r.acos == _rate(spend[k], sales[k]), k
+
+
+def test_return_rate_per_marketplace_and_total(conn):
+    sold = _rows(conn, "SELECT marketplace_code, SUM(quantity) FROM core.order_line GROUP BY marketplace_code")
+    returned = _rows(conn, "SELECT marketplace_code, SUM(quantity) FROM core.return_line GROUP BY marketplace_code")
+    rows = {r.marketplace_code: r for r in conn.cursor().execute(
+        "SELECT * FROM rpt.v_return_rate_marketplace").fetchall()}
+    assert set(rows) == {k[0] for k in sold} | {None}
+    for (mp,), units in sold.items():
+        assert not rows[mp].is_total
+        assert rows[mp].return_rate == _rate(returned.get((mp,), 0), units)
+    total = rows[None]
+    assert total.is_total and total.marketplace_name == "Gesamt"
+    assert total.units_sold == sum(sold.values()) and total.units_returned == sum(returned.values())
+    assert total.return_rate == _rate(sum(returned.values()), sum(sold.values()))
+    assert rows["BOL"].return_rate == max(r.return_rate for r in rows.values())  # bread box on bol.com
+
+
+def test_return_reasons_total_per_marketplace_and_total(conn):
+    per_mp = _rows(conn, "SELECT marketplace_code, reason, SUM(quantity) FROM core.return_line "
+                         "GROUP BY marketplace_code, reason")
+    total = _rows(conn, "SELECT reason, SUM(quantity) FROM core.return_line GROUP BY reason")
+    rows = conn.cursor().execute("SELECT * FROM rpt.v_return_reasons_total").fetchall()
+    assert len(rows) == len(per_mp) + len(total)
+    for r in rows:
+        if r.is_total:
+            assert r.marketplace_code is None
+            assert r.units_returned == total[(r.reason,)]
+            assert r.share == _rate(r.units_returned, sum(total.values()))
+        else:
+            assert r.units_returned == per_mp[(r.marketplace_code, r.reason)]
+            scope = sum(v for k, v in per_mp.items() if k[0] == r.marketplace_code)
+            assert r.share == _rate(r.units_returned, scope)

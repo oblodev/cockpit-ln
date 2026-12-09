@@ -28,7 +28,8 @@ GO
 /* ------------------------------------------------------------------ contribution margin */
 
 -- Building blocks of the contribution margin per month, marketplace, delivery
--- country and SKU. The dashboard draws the waterfall from the single blocks:
+-- country and SKU, with return_rate and return_data_mature (see v_kpi_month).
+-- The dashboard draws the waterfall from the single blocks:
 -- DB = revenue - purchase cost - marketplace fees - fulfillment/shipping
 --      - ad spend - return costs
 CREATE OR ALTER VIEW rpt.v_contribution_margin
@@ -151,18 +152,58 @@ SELECT w.month_start, w.marketplace_code, w.country_code, w.sku, p.product_name,
             THEN (w.revenue_net_after_refunds - w.purchase_cost - w.marketplace_fee
                   - w.fulfillment_shipping_cost - w.ad_cost - w.return_cost) / w.revenue_net_after_refunds
        END AS contribution_margin_ratio,
+       -- returned / sold units of the orders of this row (order month)
+       CAST(CAST(w.units_returned AS decimal(18, 4)) / NULLIF(w.units_sold, 0) AS decimal(10, 4)) AS return_rate,
+       -- 0: the return period (30 days) after the end of the order month has not passed
+       -- at the Stichtag yet -> returns still missing, return rate too low
+       CAST(CASE WHEN DATEADD(DAY, 30, EOMONTH(w.month_start)) <= sd.as_of_date THEN 1 ELSE 0 END AS bit)
+           AS return_data_mature,
        st.ad_data_until,
        -- 0: ad data of the marketplace ends before the month ends -> ad_cost too low, margin too high
        CAST(CASE WHEN st.ad_data_until >= EOMONTH(w.month_start) THEN 1 ELSE 0 END AS bit) AS ad_data_complete
 FROM with_ad_cost AS w
 INNER JOIN dim.product AS p ON p.sku = w.sku
-LEFT JOIN ad_status AS st ON st.marketplace_code = w.marketplace_code;
+LEFT JOIN ad_status AS st ON st.marketplace_code = w.marketplace_code
+CROSS JOIN (SELECT MAX(snapshot_date) AS as_of_date FROM core.inventory_snapshot) AS sd;  -- Stichtag
+GO
+
+-- Same building blocks over the whole period per marketplace, delivery country and
+-- SKU (dashboard filter "Gesamtzeitraum"). Additive columns are summed from
+-- v_contribution_margin, the ratios are recalculated from the sums. Column names as
+-- in v_contribution_margin. ad_data_complete = 0 if the ad data of the marketplace
+-- is incomplete in any month of the period.
+CREATE OR ALTER VIEW rpt.v_contribution_margin_total
+AS
+WITH totals AS (
+    SELECT marketplace_code, country_code, sku, product_name,
+           MIN(month_start) AS period_start, EOMONTH(MAX(month_start)) AS period_end,
+           SUM(revenue_net) AS revenue_net, SUM(refund_net) AS refund_net,
+           SUM(revenue_net_after_refunds) AS revenue_net_after_refunds,
+           SUM(units_sold) AS units_sold, SUM(units_returned) AS units_returned, SUM(units_kept) AS units_kept,
+           SUM(purchase_cost) AS purchase_cost, SUM(marketplace_fee) AS marketplace_fee,
+           SUM(fulfillment_shipping_cost) AS fulfillment_shipping_cost, SUM(ad_cost) AS ad_cost,
+           SUM(return_cost) AS return_cost, SUM(contribution_margin) AS contribution_margin,
+           MAX(ad_data_until) AS ad_data_until,
+           CAST(MIN(CAST(ad_data_complete AS int)) AS bit) AS ad_data_complete
+    FROM rpt.v_contribution_margin
+    GROUP BY marketplace_code, country_code, sku, product_name
+)
+SELECT marketplace_code, country_code, sku, product_name, period_start, period_end,
+       revenue_net, refund_net, revenue_net_after_refunds,
+       units_sold, units_returned, units_kept,
+       purchase_cost, marketplace_fee, fulfillment_shipping_cost, ad_cost, return_cost,
+       contribution_margin,
+       CAST(contribution_margin / NULLIF(revenue_net_after_refunds, 0) AS decimal(10, 4)) AS contribution_margin_ratio,
+       CAST(CAST(units_returned AS decimal(18, 4)) / NULLIF(units_sold, 0) AS decimal(10, 4)) AS return_rate,
+       ad_data_until, ad_data_complete
+FROM totals;
 GO
 
 /* ------------------------------------------------------------------ stock coverage */
 
 -- One row = one SKU at the Stichtag (latest snapshot day in the data).
 -- Coverage = stock / average daily sales of the last 30 days.
+-- stock_value_purchase = stock x net purchase price (stock value at purchase prices).
 CREATE OR ALTER VIEW rpt.v_stock_coverage
 AS
 WITH latest AS (
@@ -193,6 +234,7 @@ coverage AS (
     LEFT JOIN sold AS so ON so.sku = st.sku
 )
 SELECT c.sku, p.product_name, c.as_of_date, c.quantity_on_hand,
+       CAST(c.quantity_on_hand * p.purchase_price_net AS decimal(18, 2)) AS stock_value_purchase,
        c.avg_daily_sales, c.coverage_days, p.lead_time_days,
        CASE WHEN c.coverage_days IS NULL THEN NULL
             ELSE DATEADD(DAY, CAST(FLOOR(c.coverage_days) AS int), c.as_of_date)
@@ -233,17 +275,18 @@ SELECT cm.month_start, cm.marketplace_code, cm.campaign_name,
        CAST(CAST(cm.clicks AS decimal(18, 2)) / NULLIF(cm.impressions, 0) AS decimal(10, 4)) AS ctr,
        CAST(cm.spend / NULLIF(cm.ad_sales_net, 0) AS decimal(10, 4)) AS acos,
        CAST(0.25 AS decimal(5, 4)) AS target_acos,
-       CASE WHEN cm.ad_sales_net = 0 THEN NULL
-            WHEN cm.spend / cm.ad_sales_net > 0.25 THEN 1
-            ELSE 0
-       END AS above_target,
+       CAST(CASE WHEN cm.ad_sales_net = 0 THEN NULL
+                 WHEN cm.spend / cm.ad_sales_net > 0.25 THEN 1
+                 ELSE 0
+            END AS bit) AS above_target,  -- flag as bit: true/false in the data contract
        st.ad_data_until,
        CAST(CASE WHEN st.ad_data_until >= EOMONTH(cm.month_start) THEN 1 ELSE 0 END AS bit) AS ad_data_complete
 FROM campaign_month AS cm
 INNER JOIN ad_status AS st ON st.marketplace_code = cm.marketplace_code;
 GO
 
--- TACoS = ad spend / total net revenue (after refunds) per month and marketplace.
+-- TACoS = ad spend / total net revenue (after refunds) per month and marketplace;
+-- ACoS = ad spend / net ad sales of all campaigns of the marketplace.
 -- If the ad report of the marketplace ends before the month ends (ad_data_complete = 0),
 -- spend and TACoS of that month are too low; the gap is shown, not filled.
 CREATE OR ALTER VIEW rpt.v_ad_tacos
@@ -254,7 +297,7 @@ WITH ad_status AS (
     GROUP BY marketplace_code
 ),
 spend AS (
-    SELECT d.month_start, a.marketplace_code, SUM(a.spend) AS spend
+    SELECT d.month_start, a.marketplace_code, SUM(a.spend) AS spend, SUM(a.ad_sales_net) AS ad_sales_net
     FROM core.ad_daily AS a
     INNER JOIN dim.date AS d ON d.calendar_date = a.report_date
     GROUP BY d.month_start, a.marketplace_code
@@ -264,7 +307,8 @@ revenue AS (
     FROM rpt.v_contribution_margin
     GROUP BY month_start, marketplace_code
 )
-SELECT s.month_start, s.marketplace_code, s.spend, r.net_revenue,
+SELECT s.month_start, s.marketplace_code, s.spend, s.ad_sales_net, r.net_revenue,
+       CAST(s.spend / NULLIF(s.ad_sales_net, 0) AS decimal(10, 4)) AS acos,
        CAST(s.spend / NULLIF(r.net_revenue, 0) AS decimal(10, 4)) AS tacos,
        st.ad_data_until,
        CAST(CASE WHEN st.ad_data_until >= EOMONTH(s.month_start) THEN 1 ELSE 0 END AS bit) AS ad_data_complete
@@ -320,6 +364,53 @@ SELECT pr.sku, pr.marketplace_code, pr.reason, pr.units_returned,
 FROM per_reason AS pr;
 GO
 
+-- Return rate per marketplace and in total over the whole period (same rule as
+-- v_return_rate: returned / sold units). The total row has marketplace_code NULL
+-- and is_total = 1.
+CREATE OR ALTER VIEW rpt.v_return_rate_marketplace
+AS
+WITH per_marketplace AS (
+    SELECT s.marketplace_code, s.units_sold, ISNULL(r.units_returned, 0) AS units_returned
+    FROM (SELECT marketplace_code, SUM(quantity) AS units_sold
+          FROM core.order_line GROUP BY marketplace_code) AS s
+    LEFT JOIN (SELECT marketplace_code, SUM(quantity) AS units_returned
+               FROM core.return_line GROUP BY marketplace_code) AS r
+        ON r.marketplace_code = s.marketplace_code
+),
+with_total AS (
+    SELECT marketplace_code, CAST(0 AS bit) AS is_total, units_sold, units_returned
+    FROM per_marketplace
+    UNION ALL
+    SELECT NULL, CAST(1 AS bit), SUM(units_sold), SUM(units_returned)
+    FROM per_marketplace
+)
+SELECT w.marketplace_code, ISNULL(m.marketplace_name, N'Gesamt') AS marketplace_name, w.is_total,
+       w.units_sold, w.units_returned,
+       CAST(CAST(w.units_returned AS decimal(18, 4)) / NULLIF(w.units_sold, 0) AS decimal(10, 4)) AS return_rate
+FROM with_total AS w
+LEFT JOIN dim.marketplace AS m ON m.marketplace_code = w.marketplace_code;
+GO
+
+-- Return reasons over the whole period per marketplace and in total (all SKUs):
+-- returned units per reason and their share of all returned units of the scope.
+-- The total rows have marketplace_code NULL and is_total = 1.
+CREATE OR ALTER VIEW rpt.v_return_reasons_total
+AS
+WITH per_reason AS (
+    SELECT marketplace_code, CAST(0 AS bit) AS is_total, reason, SUM(quantity) AS units_returned
+    FROM core.return_line
+    GROUP BY marketplace_code, reason
+    UNION ALL
+    SELECT NULL, CAST(1 AS bit), reason, SUM(quantity)
+    FROM core.return_line
+    GROUP BY reason
+)
+SELECT marketplace_code, is_total, reason, units_returned,
+       CAST(CAST(units_returned AS decimal(18, 4))
+            / NULLIF(SUM(units_returned) OVER (PARTITION BY marketplace_code, is_total), 0) AS decimal(10, 4)) AS share
+FROM per_reason;
+GO
+
 /* ------------------------------------------------------------------ plan vs. actual */
 
 -- One row = one month and marketplace: actual net revenue and actual contribution
@@ -358,12 +449,21 @@ GO
 -- (all summed from rpt.v_contribution_margin). Ad spend: month of the ad report.
 -- ad_data_until = the earliest ad data state of all marketplaces; ad_data_complete = 1
 -- only if the ad data of every marketplace reaches the end of the month.
+-- Totals for the KPI tiles (all ratios as fraction, 0.042 = 4.2 %):
+-- plan of all marketplaces and deviation (actual - plan) / plan, TACoS = ad spend /
+-- net revenue, return rate = returned / sold units (order month), its change to the
+-- previous month in percentage points as fraction (0.019 = 1.9 pp), DB margin = DB /
+-- net revenue. Without a previous month the previous rate and the change are NULL.
+-- return_data_mature = 0: the order month ended less than the return period (30 days)
+-- before the Stichtag (latest inventory day) - returns are still missing, so the return
+-- rate and its change to the previous month are not comparable yet.
 CREATE OR ALTER VIEW rpt.v_kpi_month
 AS
 WITH actual AS (
     SELECT month_start,
            SUM(revenue_net_after_refunds) AS net_revenue,
            SUM(contribution_margin) AS contribution_margin,
+           SUM(units_sold) AS units_sold,
            SUM(units_returned) AS returned_units,
            SUM(refund_net) AS refund_net,
            SUM(return_cost) AS return_cost
@@ -381,12 +481,141 @@ ad_status AS (
     FROM (SELECT marketplace_code, MAX(report_date) AS ad_data_until
           FROM core.ad_daily
           GROUP BY marketplace_code) AS mp
+),
+[plan] AS (
+    SELECT month_start, SUM(planned_net_revenue) AS planned_revenue,
+           SUM(planned_contribution_margin) AS planned_cm
+    FROM core.sales_plan
+    GROUP BY month_start
+),
+with_rates AS (
+    SELECT a.*,
+           CAST(CAST(a.returned_units AS decimal(18, 4)) / NULLIF(a.units_sold, 0) AS decimal(10, 4)) AS return_rate
+    FROM actual AS a
+),
+with_previous AS (
+    SELECT r.*,
+           CASE WHEN LAG(r.month_start) OVER (ORDER BY r.month_start) = DATEADD(MONTH, -1, r.month_start)
+                THEN LAG(r.return_rate) OVER (ORDER BY r.month_start) END AS return_rate_prev_month
+    FROM with_rates AS r
 )
 SELECT a.month_start, a.net_revenue, a.contribution_margin, ad.ad_spend,
        a.returned_units, a.refund_net, a.return_cost,
        st.ad_data_until,
-       CAST(CASE WHEN st.ad_data_until >= EOMONTH(a.month_start) THEN 1 ELSE 0 END AS bit) AS ad_data_complete
-FROM actual AS a
+       CAST(CASE WHEN st.ad_data_until >= EOMONTH(a.month_start) THEN 1 ELSE 0 END AS bit) AS ad_data_complete,
+       p.planned_revenue,
+       CAST((a.net_revenue - p.planned_revenue) / NULLIF(p.planned_revenue, 0) AS decimal(10, 4)) AS revenue_vs_plan_pct,
+       p.planned_cm,
+       CAST((a.contribution_margin - p.planned_cm) / NULLIF(p.planned_cm, 0) AS decimal(10, 4)) AS cm_vs_plan_pct,
+       CAST(ad.ad_spend / NULLIF(a.net_revenue, 0) AS decimal(10, 4)) AS tacos,
+       a.units_sold, a.return_rate, a.return_rate_prev_month,
+       CAST(a.return_rate - a.return_rate_prev_month AS decimal(10, 4)) AS return_rate_change_pp,
+       CAST(a.contribution_margin / NULLIF(a.net_revenue, 0) AS decimal(10, 4)) AS cm_margin,
+       CAST(CASE WHEN DATEADD(DAY, 30, EOMONTH(a.month_start)) <= sd.as_of_date THEN 1 ELSE 0 END AS bit)
+           AS return_data_mature
+FROM with_previous AS a
 CROSS JOIN ad_status AS st
-LEFT JOIN ad ON ad.month_start = a.month_start;
+CROSS JOIN (SELECT MAX(snapshot_date) AS as_of_date FROM core.inventory_snapshot) AS sd  -- Stichtag
+LEFT JOIN ad ON ad.month_start = a.month_start
+LEFT JOIN [plan] AS p ON p.month_start = a.month_start;
+GO
+
+/* ------------------------------------------------------------------ recommendations */
+
+-- Exactly three management recommendations for the month of the Stichtag (latest
+-- inventory snapshot day), one per area. The rules pick the rows from the other
+-- rpt views - no SKU, campaign or month is hard-coded (rules: docs/KENNZAHLEN.md):
+-- 1 Deckungsbeitrag: SKU x marketplace with the lowest contribution margin of the
+--   last 3 months (Stichtag month and the two before), with its return rate.
+-- 2 Lager: the most critical SKU - coverage below lead time first, then the
+--   smallest coverage - with its stock-out date.
+-- 3 Werbung: the campaign with the highest ACoS above target in the Stichtag month.
+-- Each area falls back to its weakest row if no row breaks the rule, so there are
+-- always three rows; title and text then say so.
+CREATE OR ALTER VIEW rpt.v_recommendations
+AS
+WITH stichtag AS (
+    SELECT MAX(as_of_date) AS as_of_date,
+           DATEFROMPARTS(YEAR(MAX(as_of_date)), MONTH(MAX(as_of_date)), 1) AS month_start
+    FROM rpt.v_stock_coverage
+),
+margin AS (
+    SELECT cm.sku, cm.product_name, cm.marketplace_code,
+           SUM(cm.contribution_margin) AS contribution_margin,
+           CAST(SUM(cm.units_returned) * 1.0 / NULLIF(SUM(cm.units_sold), 0) AS decimal(10, 4)) AS return_rate,
+           ROW_NUMBER() OVER (ORDER BY SUM(cm.contribution_margin), cm.sku, cm.marketplace_code) AS rn
+    FROM rpt.v_contribution_margin AS cm
+    CROSS JOIN stichtag AS s
+    WHERE cm.month_start BETWEEN DATEADD(MONTH, -2, s.month_start) AND s.month_start
+    GROUP BY cm.sku, cm.product_name, cm.marketplace_code
+),
+stock AS (
+    SELECT sc.sku, sc.product_name, sc.coverage_days, sc.lead_time_days, sc.stockout_date,
+           CASE WHEN sc.coverage_days < sc.lead_time_days THEN 1 ELSE 0 END AS is_critical,
+           ROW_NUMBER() OVER (ORDER BY CASE WHEN sc.coverage_days < sc.lead_time_days THEN 0
+                                            WHEN sc.coverage_days IS NOT NULL THEN 1 ELSE 2 END,
+                                       sc.coverage_days, sc.sku) AS rn
+    FROM rpt.v_stock_coverage AS sc
+),
+ads AS (
+    SELECT ae.campaign_name, ae.marketplace_code, ae.acos, ae.target_acos, ae.above_target,
+           ae.ad_data_until, ae.ad_data_complete,
+           ROW_NUMBER() OVER (ORDER BY ISNULL(ae.above_target, 0) DESC, ae.acos DESC,
+                                       ae.campaign_name, ae.marketplace_code) AS rn
+    FROM rpt.v_ad_efficiency AS ae
+    CROSS JOIN stichtag AS s
+    WHERE ae.month_start = s.month_start AND ae.acos IS NOT NULL
+)
+SELECT 1 AS [rank], N'Deckungsbeitrag' AS area, s.month_start,
+       CASE WHEN m.contribution_margin < 0
+            THEN CONCAT(m.product_name, N' auf ', mp.marketplace_name, N' prüfen')
+            ELSE CONCAT(m.product_name, N' auf ', mp.marketplace_name, N': schwächster Deckungsbeitrag')
+       END AS title,
+       CASE WHEN m.contribution_margin < 0
+            THEN CONCAT(N'Negativer Deckungsbeitrag (', FORMAT(m.contribution_margin, N'#,##0 €;−#,##0 €', 'de-DE'),
+                        N') in den letzten 3 Monaten bei ', FORMAT(m.return_rate, N'0 %', 'de-DE'),
+                        N' Retourenquote. Preis anheben oder Listung pausieren.')
+            ELSE CONCAT(N'Niedrigster Deckungsbeitrag der letzten 3 Monate (',
+                        FORMAT(m.contribution_margin, N'#,##0 €;−#,##0 €', 'de-DE'), N') bei ',
+                        FORMAT(m.return_rate, N'0 %', 'de-DE'), N' Retourenquote. Preis und Kosten prüfen.')
+       END AS [text],
+       CAST(m.contribution_margin AS decimal(18, 4)) AS metric_value, N'EUR' AS metric_unit,
+       m.sku, CAST(NULL AS nvarchar(200)) AS campaign_name, m.marketplace_code
+FROM margin AS m
+CROSS JOIN stichtag AS s
+INNER JOIN dim.marketplace AS mp ON mp.marketplace_code = m.marketplace_code
+WHERE m.rn = 1
+UNION ALL
+SELECT 2, N'Lager', s.month_start,
+       CASE WHEN st.is_critical = 1 THEN CONCAT(st.product_name, N' jetzt nachbestellen')
+            ELSE CONCAT(st.product_name, N': kleinste Reichweite') END,
+       CASE WHEN st.is_critical = 1
+            THEN CONCAT(N'Reichweite nur noch ', FORMAT(st.coverage_days, N'0', 'de-DE'), N' Tage, Lieferzeit ',
+                        st.lead_time_days, N' Tage. Ohne Bestellung droht ab ',
+                        FORMAT(st.stockout_date, 'dd.MM.yyyy'), N' ein Engpass.')
+            ELSE CONCAT(N'Reichweite ', FORMAT(st.coverage_days, N'0', 'de-DE'), N' Tage bei ', st.lead_time_days,
+                        N' Tagen Lieferzeit, ausverkauft voraussichtlich am ',
+                        FORMAT(st.stockout_date, 'dd.MM.yyyy'), N'. Nachbestellung rechtzeitig planen.')
+       END,
+       CAST(st.coverage_days AS decimal(18, 4)), N'Tage',
+       st.sku, NULL, NULL
+FROM stock AS st
+CROSS JOIN stichtag AS s
+WHERE st.rn = 1
+UNION ALL
+SELECT 3, N'Werbung', s.month_start,
+       CASE WHEN a.above_target = 1
+            THEN CONCAT(N'Kampagne „', a.campaign_name, N'“ auf ', mp.marketplace_name, N' drosseln')
+            ELSE CONCAT(N'Kampagne „', a.campaign_name, N'“ auf ', mp.marketplace_name, N' im Blick behalten') END,
+       CONCAT(N'ACoS ', FORMAT(a.acos, N'0 %', 'de-DE'), N' bei Ziel ', FORMAT(a.target_acos, N'0 %', 'de-DE'),
+              CASE WHEN a.ad_data_complete = 0
+                   THEN CONCAT(N' (Werbedaten nur bis ', FORMAT(a.ad_data_until, 'dd.MM.yyyy'), N')') ELSE N'' END,
+              CASE WHEN a.above_target = 1 THEN N'. Budget kürzen und Keywords prüfen.'
+                   ELSE N'. Alle Kampagnen liegen im Ziel, dies ist die teuerste.' END),
+       CAST(a.acos AS decimal(18, 4)), N'Quote',
+       NULL, a.campaign_name, a.marketplace_code
+FROM ads AS a
+CROSS JOIN stichtag AS s
+INNER JOIN dim.marketplace AS mp ON mp.marketplace_code = a.marketplace_code
+WHERE a.rn = 1;
 GO

@@ -1,0 +1,1 @@
+{"view":"qa.v_data_freshness","generated_at":"2026-12-09T13:29:59Z","rows":[{"source_name":"Werbung","marketplace_code":"BOL","as_of_date":"2026-11-30","last_date":"2026-11-27","days_behind":3,"loaded_at":"2026-12-09T13:29:58.726000","status":"rot"}]}

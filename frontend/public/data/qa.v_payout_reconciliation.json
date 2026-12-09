@@ -1,0 +1,1 @@
+{"view":"qa.v_payout_reconciliation","generated_at":"2026-12-09T13:29:59Z","rows":[{"order_id":"302-0048593-0501621","sku":"TB-350","marketplace_code":"AMAZON","order_date":"2026-11-30","amount_type":"Commission","issue":"Provision fehlt im Settlement","expected_amount":null,"settlement_amount":null,"status":"rot"}]}

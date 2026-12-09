@@ -191,3 +191,21 @@ Sperrig sind die Brotkästen (`parcel_class = bulky` in `products.csv`). Bei Ret
 **Entscheidung:** `cockpit_db.get_connection` setzt nach dem Verbindungsaufbau `conn.autocommit` ausdrücklich auf den gewünschten Wert. Das Connection-Pooling von pyodbc bleibt eingeschaltet.
 
 **Warum:** Mit Pooling bekommt eine neue Verbindung oft die physische Verbindung eines früheren Nutzers. Hatte dieser Autocommit ausgeschaltet (z. B. der Loader), schaltet `pyodbc.connect(autocommit=True)` es nicht wieder ein: Die Sitzung läuft dann unbemerkt in einer Transaktion, die nie committet wird. Ihre Sperren blockieren andere Verbindungen, und am Ende wird alles zurückgerollt (gefunden bei C1, betraf die etl-Läufe in den Test-Fixtures und hätte später die API getroffen). Das ausdrückliche Setzen behebt den Fehler an der einen Stelle, über die alle Verbindungen laufen, ohne auf das Pooling zu verzichten. Ein Regressionstest in `tests/test_db_connection.py` prüft den Fall; eine nicht committete Verbindung mit `autocommit=False` wird beim Schließen sauber zurückgerollt.
+
+## 30. Gelb heißt „auffällig, aber im etl bereinigt“
+
+**Entscheidung:** Die Prüfungen auf Duplikate, Snapshot-Lücken und Preis-Ausreißer melden gelb, wenn das etl den Fehler behoben hat, sonst rot. Ob er behoben ist, liest die View aus `core` ab. Abgleiche (Umsatz, Auszahlung, Lagerbewegung) und Aktualität kennen kein Gelb: innerhalb der Toleranz grün, darüber rot (Umsatzabgleich bis 1 %, Aktualität bis 1 Tag hinter dem Stichtag). Die früheren gelben Zwischenstufen sind entfallen (Entscheidung der Leitung). `qa.v_check_summary` nennt den Befund zusätzlich in einem Satz, gebaut aus den Detail-Zeilen.
+
+**Warum:** So wie im Mockup soll die Ampel sagen, ob jemand handeln muss. Ein bereinigter Lieferfehler verfälscht keine Kennzahl, sollte aber sichtbar bleiben. Die Annahme „das etl hat es schon gerichtet“ wäre gefährlich, deshalb prüft die View das Ergebnis in `core` (Zeile einmal da, `price_corrected`, `is_imputed`).
+
+## 31. Snapshot-Export und API teilen sich eine Funktion
+
+**Entscheidung:** `cockpit_db.views.read_view` liest eine `rpt`- oder `qa`-View und gibt sie im Format des Datenvertrags zurück. `loader/export_snapshot.py` schreibt damit je View eine JSON-Datei nach `frontend/public/data/`. Die API (D2) nutzt dieselbe Funktion. Die Liste der Views kommt aus `INFORMATION_SCHEMA.VIEWS` und ist zugleich die Whitelist. Der Snapshot wird committet.
+
+**Warum:** Snapshot und Live-Daten sind so garantiert gleich aufgebaut, und das Frontend braucht nur einen Lader. Weil Namen nur aus der Liste der vorhandenen Views kommen, wird nie SQL aus Benutzereingaben zusammengesetzt. Eine neue View erscheint automatisch. Der Snapshot im Repo sorgt dafür, dass das Dashboard ohne Datenbank läuft (lokal und als statische Seite). Mit rund 0,7 MB ist er klein genug.
+
+## 32. API als Azure Functions (Python v2), `cockpit_db` als Kopie im Build
+
+**Entscheidung:** Die API liegt in `api/function_app.py` (Programmiermodell v2) und hat nur zwei lesende Endpunkte: `/api/health` und `/api/views/{name}`. Sie nutzt `cockpit_db` aus dem Repo, wie Loader und Export. Weil beim Deployment über Static Web Apps nur der Ordner `api/` hochgeladen wird, kopiert `scripts/build-api.sh` das Paket vor dem Deployment nach `api/cockpit_db/`. Die Kopie ist gitignored. Getestet wird ohne Core Tools: pytest ruft die registrierten Handler direkt auf.
+
+**Warum:** Eine Kopie im Build ist die einfachste Lösung, die lokal und in Azure gleich funktioniert. Ein eigenes Paket auf PyPI oder in einer privaten Registry wäre für ein Paket mit drei Dateien zu viel Aufwand. Ein Pfad außerhalb von `api/` (`../cockpit_db`) existiert in Azure nicht. Eine dauerhafte Kopie im Repo würde auseinanderlaufen. So gibt es genau eine Quelle, und der Snapshot und die API liefern garantiert dasselbe JSON. Die Prüfung des Namens (Muster plus Liste der vorhandenen Views) läuft vor jeder Abfrage. Datenbankfehler werden zu einem 503 mit einem Hinweis zum Aufwachen der pausierten Serverless-Datenbank, ohne interne Details.

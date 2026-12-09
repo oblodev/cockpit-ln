@@ -1,0 +1,1 @@
+{"view":"qa.v_stock_movement","generated_at":"2026-12-09T13:29:59Z","rows":[{"sku":"PM-KE","product_name":"Pfeffermühle Keramik","snapshot_date":"2026-09-17","stock_before":2281,"stock_after":2238,"units_sold":6,"units_resellable_returned":3,"expected_drop":3,"actual_drop":43,"unexplained_units":40,"status":"rot"}]}

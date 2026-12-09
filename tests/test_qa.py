@@ -14,6 +14,17 @@ import pytest
 from cockpit_db import get_connection
 from loader.load import load_all
 
+# rot = deviation, please check; gelb = conspicuous, but cleaned in etl
+EXPECTED_STATUS = {
+    "revenue_reconciliation": "rot",
+    "payout_reconciliation": "rot",
+    "stock_movement": "rot",
+    "duplicate_orders": "gelb",
+    "snapshot_gaps": "gelb",
+    "price_outliers": "gelb",
+    "data_freshness": "rot",
+}
+
 VIEWS = {
     "revenue_reconciliation": "qa.v_revenue_reconciliation",
     "payout_reconciliation": "qa.v_payout_reconciliation",
@@ -104,7 +115,8 @@ def test_duplicate_orders_find_duplicates(conn, errors):
         "SELECT order_id, delivered_count, status FROM qa.v_duplicate_orders").fetchall()
     assert len(rows) == e["expected_findings"]
     assert {r.order_id for r in rows} == set(e["order_ids"])
-    assert all(r.delivered_count == 2 and r.status == "rot" for r in rows)
+    # etl kept one row of each in core -> cleaned -> gelb
+    assert all(r.delivered_count == 2 and r.status == "gelb" for r in rows)
 
 
 def test_snapshot_gaps_find_missing_days(conn, errors):
@@ -112,7 +124,8 @@ def test_snapshot_gaps_find_missing_days(conn, errors):
     rows = conn.cursor().execute("SELECT missing_date, status FROM qa.v_snapshot_gaps").fetchall()
     assert len(rows) == e["expected_findings"]
     assert {str(r.missing_date) for r in rows} == set(e["dates"])
-    assert all(r.status == "rot" for r in rows)
+    # etl carried the stock of these days forward -> cleaned -> gelb
+    assert all(r.status == "gelb" for r in rows)
 
 
 def test_price_outliers_find_outlier(conn, errors):
@@ -124,7 +137,7 @@ def test_price_outliers_find_outlier(conn, errors):
     assert rows[0].sku == e["sku"]
     assert float(rows[0].delivered_price) == float(e["item_price_gross"])
     assert float(rows[0].list_price) == float(e["correct_price"])
-    assert rows[0].status == "rot"
+    assert rows[0].status == "gelb"  # etl corrected the decimal point
 
 
 def test_data_freshness_finds_stale_ads(conn, errors):
@@ -148,7 +161,23 @@ def test_check_summary_has_all_seven_checks(conn, errors):
     for check, view in VIEWS.items():
         code = view.replace("qa.v_", "")
         e = errors[check]
-        assert summary[code] == ("rot", e["expected_findings"]), code
+        assert summary[code] == (EXPECTED_STATUS[code], e["expected_findings"]), code
+
+
+def test_check_summary_names_the_finding(conn, errors):
+    # the sentence is derived from the detail rows: it names the injected error
+    finding = dict(conn.cursor().execute("SELECT check_code, finding FROM qa.v_check_summary").fetchall())
+    rev = errors["revenue_reconciliation"]
+    month = rev["month"][5:] + "/" + rev["month"][:4]
+    assert finding["revenue_reconciliation"] == f"Otto {month} weicht +4,2 % von der Buchhaltung ab"
+    assert errors["payout_reconciliation"]["order_id"] in finding["payout_reconciliation"]
+    assert "Provision fehlt" in finding["payout_reconciliation"]
+    assert finding["stock_movement"].startswith("Pfeffermühle Keramik am 17.09.2026: 40 Stück")
+    assert finding["duplicate_orders"] == "3 doppelt gelieferte Bestellpositionen, im ETL entfernt"
+    assert finding["snapshot_gaps"] == ("2 Tage ohne Lager-Snapshot (14.03.2026, 22.07.2026), "
+                                        "Bestand fortgeschrieben")
+    assert finding["price_outliers"] == "Stückpreis 1.999,00 € bei Listenpreis 19,99 €, im ETL korrigiert"
+    assert finding["data_freshness"] == "Werbung bol.com: Stand 27.11.2026, 3 Tage hinter dem Stichtag"
 
 
 def test_negative_duplicate_orders(errors):
@@ -167,13 +196,38 @@ def test_negative_duplicate_orders(errors):
         assert count(c, "qa.v_duplicate_orders") == before  # rollback restored the database
 
 
+def test_negative_duplicate_not_in_core_is_red():
+    # a duplicate that etl did not keep in core is not cleaned -> rot
+    with tx() as c:
+        c.cursor().execute(
+            "INSERT INTO stg.marketplace_orders (order_id, order_date, marketplace, ship_country, sku, quantity, "
+            "item_price_gross, currency, source_file) "
+            "SELECT N'QA-TEST-1', order_date, marketplace, ship_country, sku, quantity, item_price_gross, "
+            "currency, N'qa-test' FROM (SELECT TOP 1 * FROM stg.marketplace_orders) AS o "
+            "CROSS JOIN (VALUES (1), (2)) AS n(i)")
+        status = c.cursor().execute(
+            "SELECT status FROM qa.v_duplicate_orders WHERE order_id = N'QA-TEST-1'").fetchone()[0]
+        assert status == "rot"
+        summary = c.cursor().execute(
+            "SELECT status, finding FROM qa.v_check_summary WHERE check_code = 'duplicate_orders'").fetchone()
+        assert summary.status == "rot"
+        assert summary.finding == "4 doppelt gelieferte Bestellpositionen, davon 1 nicht bereinigt"
+
+
 def test_negative_snapshot_gaps():
     # a day in the middle of the period must appear as a new gap (deleting the last
-    # day would only shrink the period - that is a freshness issue, not a gap)
+    # day would only shrink the period - that is a freshness issue, not a gap).
+    # core still has the real stock of that day (etl not run again): not carried
+    # forward -> rot
     with tx() as c:
         before = count(c, "qa.v_snapshot_gaps")
         c.cursor().execute("DELETE FROM stg.inventory_snapshots WHERE snapshot_date = '2026-06-15'")
         assert count(c, "qa.v_snapshot_gaps") == before + 1
+        status = c.cursor().execute(
+            "SELECT status FROM qa.v_snapshot_gaps WHERE missing_date = '2026-06-15'").fetchone()[0]
+        assert status == "rot"
+        assert c.cursor().execute(
+            "SELECT status FROM qa.v_check_summary WHERE check_code = 'snapshot_gaps'").fetchone()[0] == "rot"
     with tx() as c:
         assert count(c, "qa.v_snapshot_gaps") == before
 
@@ -186,6 +240,27 @@ def test_negative_price_outliers(errors):
         assert count(c, "qa.v_price_outliers") == before - 1
     with tx() as c:
         assert count(c, "qa.v_price_outliers") == before
+
+
+def test_negative_uncorrectable_price_outlier_is_red(errors):
+    # three times the list price: price / 100 is far from the list price, so etl
+    # cannot correct it (price_corrected stays 0) -> rot
+    with tx() as c:
+        order_id = c.cursor().execute(
+            "SELECT TOP 1 o.order_id FROM stg.marketplace_orders AS o WHERE o.order_id <> ? "
+            "GROUP BY o.order_id HAVING COUNT(*) = 1 ORDER BY o.order_id",
+            errors["price_outlier"]["order_id"]).fetchone()[0]
+        c.cursor().execute(
+            "UPDATE o SET item_price_gross = CAST(CAST(p.list_price_gross AS decimal(18, 2)) * 3 AS nvarchar(50)) "
+            "FROM stg.marketplace_orders AS o INNER JOIN stg.products AS p ON p.sku = o.sku WHERE o.order_id = ?",
+            order_id)
+        status = c.cursor().execute(
+            "SELECT status FROM qa.v_price_outliers WHERE order_id = ?", order_id).fetchone()[0]
+        assert status == "rot"
+        summary = c.cursor().execute(
+            "SELECT status, finding FROM qa.v_check_summary WHERE check_code = 'price_outliers'").fetchone()
+        assert summary.status == "rot"
+        assert summary.finding.startswith("2 Preis-Ausreißer, davon 1 nicht korrigierbar")
 
 
 def test_negative_revenue_reconciliation():
@@ -230,6 +305,31 @@ def test_negative_data_freshness():
         assert count(c, "qa.v_data_freshness") == before + 1
     with tx() as c:
         assert count(c, "qa.v_data_freshness") == before
+
+
+def test_no_yellow_band_for_revenue_and_freshness():
+    # gelb only means "cleaned in etl": within the tolerance it is gruen, above it rot
+    with tx() as c:
+        before = count(c, "qa.v_revenue_reconciliation")
+        c.cursor().execute(
+            "UPDATE core.accounting_revenue SET net_revenue = ROUND(net_revenue * 1.007, 2) "
+            "WHERE month_start = '2026-01-01' AND marketplace_code = 'AMAZON'")
+        assert count(c, "qa.v_revenue_reconciliation") == before  # 0.7 % -> gruen
+
+        fresh_before = count(c, "qa.v_data_freshness")
+        as_of = c.cursor().execute("SELECT MAX(as_of_date) FROM qa.v_data_freshness").fetchone()[0]
+        c.cursor().execute("DELETE FROM core.ad_daily WHERE marketplace_code = 'AMAZON' AND report_date = ?", as_of)
+        assert count(c, "qa.v_data_freshness") == fresh_before  # 1 day behind -> gruen
+        c.cursor().execute(
+            "DELETE FROM core.ad_daily WHERE marketplace_code = 'AMAZON' AND report_date = DATEADD(DAY, -1, ?)", as_of)
+        rows = c.cursor().execute(
+            "SELECT status FROM qa.v_data_freshness WHERE source_name = N'Werbung' AND marketplace_code = 'AMAZON'"
+        ).fetchall()
+        assert [r.status for r in rows] == ["rot"]  # 2 days behind -> rot
+
+        statuses = {r[0] for r in c.cursor().execute(
+            "SELECT status FROM qa.v_revenue_reconciliation UNION SELECT status FROM qa.v_data_freshness")}
+        assert statuses == {"rot"}
 
 
 def test_negative_data_freshness_missing_source():

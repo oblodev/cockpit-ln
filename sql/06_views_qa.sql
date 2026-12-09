@@ -4,7 +4,14 @@
 
     Seven checks, each in its own detail view that returns ONLY the conspicuous
     rows (one status column per row: 'gelb' / 'rot'). qa.v_check_summary rolls
-    them up into one row per check ('gruen' if the detail view is empty).
+    them up into one row per check ('gruen' if the detail view is empty) and
+    names the finding in one sentence derived from the detail rows.
+
+    Traffic light (as in the mockup): rot = deviation, please check; gelb =
+    conspicuous, but cleaned by etl (duplicate removed, decimal point corrected,
+    missing day carried forward) - whether etl really cleaned a row is read from
+    core, not assumed; gruen = no finding. gelb means nothing else: a deviation
+    above the tolerance of a reconciliation or freshness check is always rot.
 
     Layer rules (M2 spec): cross checks (revenue, payout, stock movement) run on
     the cleaned data in core - the raw errors (duplicates, outlier price) must not
@@ -25,7 +32,7 @@ GO
 
 -- Marketplace net revenue per month and marketplace vs. accounting.
 -- Same rule as accounting: sales by order month minus refunds by return month.
--- Only rows above the tolerance are returned: gelb above 0.5 %, rot above 1 %.
+-- Only rows above the tolerance of 1 % are returned (rot); up to 1 % is gruen.
 CREATE OR ALTER VIEW qa.v_revenue_reconciliation
 AS
 WITH sales AS (
@@ -59,9 +66,9 @@ compared AS (
 )
 SELECT month_start, marketplace_code, marketplace_net_revenue, accounting_net_revenue,
        difference_amount, deviation,
-       CASE WHEN deviation IS NULL OR ABS(deviation) > 0.01 THEN 'rot' ELSE 'gelb' END AS status
+       'rot' AS status
 FROM compared
-WHERE deviation IS NULL OR ABS(deviation) > 0.005;
+WHERE deviation IS NULL OR ABS(deviation) > 0.01;
 GO
 
 /* ------------------------------------------------------------------ payout reconciliation */
@@ -189,19 +196,28 @@ GO
 /* ------------------------------------------------------------------ duplicates */
 
 -- Order lines (order number + SKU) delivered more than once in the raw order report.
+-- gelb if etl kept exactly one of them in core (the duplicates are removed), rot
+-- if the order line did not make it into core at all.
 CREATE OR ALTER VIEW qa.v_duplicate_orders
 AS
-SELECT order_id, sku, MAX(marketplace) AS marketplace, COUNT(*) AS delivered_count,
-       'rot' AS status
-FROM stg.marketplace_orders
-GROUP BY order_id, sku
-HAVING COUNT(*) > 1;
+WITH duplicates AS (
+    SELECT order_id, sku, MAX(marketplace) AS marketplace, COUNT(*) AS delivered_count
+    FROM stg.marketplace_orders
+    GROUP BY order_id, sku
+    HAVING COUNT(*) > 1
+)
+SELECT d.order_id, d.sku, d.marketplace, d.delivered_count,
+       CASE WHEN EXISTS (SELECT 1 FROM core.order_line AS o
+                         WHERE o.order_id = TRIM(d.order_id) AND o.sku = TRIM(d.sku))
+            THEN 'gelb' ELSE 'rot' END AS status
+FROM duplicates AS d;
 GO
 
 /* ------------------------------------------------------------------ snapshot gaps */
 
 -- Calendar days in the data period without any inventory snapshot (raw data:
--- a day is only missing if no SKU at all was delivered for it).
+-- a day is only missing if no SKU at all was delivered for it). gelb if etl
+-- carried the stock of the day forward (is_imputed = 1 in core), otherwise rot.
 CREATE OR ALTER VIEW qa.v_snapshot_gaps
 AS
 WITH bounds AS (
@@ -209,7 +225,10 @@ WITH bounds AS (
            MAX(TRY_CONVERT(date, snapshot_date, 23)) AS last_day
     FROM stg.inventory_snapshots
 )
-SELECT d.calendar_date AS missing_date, 'rot' AS status
+SELECT d.calendar_date AS missing_date,
+       CASE WHEN EXISTS (SELECT 1 FROM core.inventory_snapshot AS i
+                         WHERE i.snapshot_date = d.calendar_date AND i.is_imputed = 1)
+            THEN 'gelb' ELSE 'rot' END AS status
 FROM dim.date AS d
 CROSS JOIN bounds AS b
 WHERE d.calendar_date BETWEEN b.first_day AND b.last_day
@@ -221,7 +240,9 @@ GO
 
 -- Delivered unit price more than 50 % away from the list price. Action discounts
 -- (about -15 %) and the bol.com 1 EUR discount stay far below the threshold;
--- a lost decimal point (1999 instead of 19.99) does not.
+-- a lost decimal point (1999 instead of 19.99) does not. gelb if etl corrected
+-- the price (price_corrected = 1 in core: price / 100 within +-50 % of the list
+-- price), rot if it could not be corrected.
 CREATE OR ALTER VIEW qa.v_price_outliers
 AS
 WITH typed AS (
@@ -236,18 +257,22 @@ with_deviation AS (
     FROM typed AS t
     WHERE t.delivered_price IS NOT NULL AND t.list_price IS NOT NULL
 )
-SELECT order_id, sku, marketplace, ship_country, delivered_price, list_price,
-       deviation, 'rot' AS status
-FROM with_deviation
-WHERE ABS(deviation) > 0.5;
+SELECT w.order_id, w.sku, w.marketplace, w.ship_country, w.delivered_price, w.list_price,
+       w.deviation,
+       CASE WHEN EXISTS (SELECT 1 FROM core.order_line AS o
+                         WHERE o.order_id = TRIM(w.order_id) AND o.sku = TRIM(w.sku)
+                           AND o.price_corrected = 1)
+            THEN 'gelb' ELSE 'rot' END AS status
+FROM with_deviation AS w
+WHERE ABS(w.deviation) > 0.5;
 GO
 
 /* ------------------------------------------------------------------ data freshness */
 
 -- Data freshness of every source (ads per marketplace) against the Stichtag of
 -- the data. The Stichtag is the last day of the daily sources, not the current
--- time. Daily sources: rot if older than one day before the Stichtag, gelb if
--- exactly one day behind. Monthly sources (accounting, plan): rot only if the
+-- time. Daily sources: gruen up to one day behind the Stichtag, rot if older.
+-- Monthly sources (accounting, plan): rot only if the
 -- Stichtag month is missing. A source (or ad marketplace) without any data is
 -- rot. The last load time is shown for information.
 CREATE OR ALTER VIEW qa.v_data_freshness
@@ -292,7 +317,6 @@ rated AS (
                          THEN 'gruen' ELSE 'rot' END
                 WHEN ss.last_date IS NULL THEN 'rot'  -- source delivered no data at all
                 WHEN ss.last_date < DATEADD(DAY, -1, s.as_of_date) THEN 'rot'
-                WHEN ss.last_date < s.as_of_date THEN 'gelb'
                 ELSE 'gruen'
            END AS status
     FROM source_state AS ss
@@ -306,59 +330,143 @@ GO
 /* ------------------------------------------------------------------ summary */
 
 -- One row per check with the worst status of its detail view ('gruen' without
--- findings) and the number of conspicuous rows.
--- sort_order gives the display order (as in docs/PRUEFUNGEN.md).
+-- findings), the number of conspicuous rows and the finding in one sentence.
+-- The sentence is built from the detail rows (the most severe row is named),
+-- nothing is hard-coded. sort_order gives the display order (as in docs/PRUEFUNGEN.md).
 CREATE OR ALTER VIEW qa.v_check_summary
 AS
-WITH stats AS (
-    SELECT 'revenue_reconciliation' AS check_code, COUNT(*) AS affected_rows,
-           CASE WHEN COUNT(*) = 0 THEN 'gruen'
-                WHEN SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END) > 0 THEN 'rot'
-                ELSE 'gelb' END AS status
-    FROM qa.v_revenue_reconciliation
-    UNION ALL
-    SELECT 'payout_reconciliation', COUNT(*),
-           CASE WHEN COUNT(*) = 0 THEN 'gruen'
-                WHEN SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END) > 0 THEN 'rot'
-                ELSE 'gelb' END
-    FROM qa.v_payout_reconciliation
-    UNION ALL
-    SELECT 'stock_movement', COUNT(*),
-           CASE WHEN COUNT(*) = 0 THEN 'gruen'
-                WHEN SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END) > 0 THEN 'rot'
-                ELSE 'gelb' END
+WITH revenue AS (
+    SELECT r.status,
+           ROW_NUMBER() OVER (ORDER BY CASE WHEN r.deviation IS NULL THEN 0 ELSE 1 END,
+                                       ABS(r.deviation) DESC, r.month_start) AS rn,
+           CASE WHEN r.deviation IS NULL
+                THEN CONCAT(ISNULL(m.marketplace_name, r.marketplace_code), N' ', FORMAT(r.month_start, 'MM/yyyy'),
+                            N': Monat fehlt im Marktplatz-Report oder in der Buchhaltung')
+                ELSE CONCAT(ISNULL(m.marketplace_name, r.marketplace_code), N' ', FORMAT(r.month_start, 'MM/yyyy'),
+                            N' weicht ', FORMAT(r.deviation, N'+0.0 %;−0.0 %', 'de-DE'), N' von der Buchhaltung ab')
+           END AS lead_text
+    FROM qa.v_revenue_reconciliation AS r
+    LEFT JOIN dim.marketplace AS m ON m.marketplace_code = r.marketplace_code
+),
+payout AS (
+    SELECT p.status,
+           ROW_NUMBER() OVER (ORDER BY p.order_date, p.order_id, p.amount_type) AS rn,
+           CONCAT(ISNULL(m.marketplace_name, p.marketplace_code), N'-Bestellung ', p.order_id, N': ', p.issue) AS lead_text
+    FROM qa.v_payout_reconciliation AS p
+    LEFT JOIN dim.marketplace AS m ON m.marketplace_code = p.marketplace_code
+),
+stock AS (
+    SELECT status,
+           ROW_NUMBER() OVER (ORDER BY unexplained_units DESC, snapshot_date, sku) AS rn,
+           CONCAT(product_name, N' am ', FORMAT(snapshot_date, 'dd.MM.yyyy'), N': ',
+                  unexplained_units, N' Stück ohne Verkauf verschwunden') AS lead_text
     FROM qa.v_stock_movement
-    UNION ALL
-    SELECT 'duplicate_orders', COUNT(*),
-           CASE WHEN COUNT(*) = 0 THEN 'gruen'
-                WHEN SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END) > 0 THEN 'rot'
-                ELSE 'gelb' END
+),
+duplicates AS (
+    SELECT status, 1 AS rn, CAST(NULL AS nvarchar(400)) AS lead_text
     FROM qa.v_duplicate_orders
-    UNION ALL
-    SELECT 'snapshot_gaps', COUNT(*),
-           CASE WHEN COUNT(*) = 0 THEN 'gruen'
-                WHEN SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END) > 0 THEN 'rot'
-                ELSE 'gelb' END
+),
+gaps AS (
+    SELECT status, 1 AS rn, CAST(NULL AS nvarchar(400)) AS lead_text
     FROM qa.v_snapshot_gaps
-    UNION ALL
-    SELECT 'price_outliers', COUNT(*),
-           CASE WHEN COUNT(*) = 0 THEN 'gruen'
-                WHEN SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END) > 0 THEN 'rot'
-                ELSE 'gelb' END
+),
+gap_list AS (
+    SELECT STRING_AGG(FORMAT(missing_date, 'dd.MM.yyyy'), N', ') WITHIN GROUP (ORDER BY missing_date) AS days
+    FROM qa.v_snapshot_gaps
+),
+outliers AS (
+    SELECT status,
+           ROW_NUMBER() OVER (ORDER BY CASE WHEN status = 'rot' THEN 0 ELSE 1 END,
+                                       ABS(deviation) DESC, order_id) AS rn,
+           CONCAT(N'Stückpreis ', FORMAT(delivered_price, 'N2', 'de-DE'), N' € bei Listenpreis ',
+                  FORMAT(list_price, 'N2', 'de-DE'), N' €',
+                  CASE WHEN status = 'gelb' THEN N', im ETL korrigiert' ELSE N', nicht korrigierbar' END) AS lead_text
     FROM qa.v_price_outliers
+),
+freshness AS (
+    SELECT f.status,
+           ROW_NUMBER() OVER (ORDER BY CASE WHEN f.status = 'rot' THEN 0 ELSE 1 END,
+                                       CASE WHEN f.last_date IS NULL THEN 0 ELSE 1 END,
+                                       f.days_behind DESC, f.source_name, f.marketplace_code) AS rn,
+           CONCAT(f.source_name, N' ' + ISNULL(m.marketplace_name, f.marketplace_code), N': ',
+                  CASE WHEN f.last_date IS NULL THEN N'keine Daten'
+                       WHEN f.days_behind IS NULL
+                           THEN CONCAT(N'Monat ', FORMAT(f.as_of_date, 'MM/yyyy'), N' fehlt')
+                       ELSE CONCAT(N'Stand ', FORMAT(f.last_date, 'dd.MM.yyyy'), N', ', f.days_behind,
+                                   CASE WHEN f.days_behind = 1 THEN N' Tag' ELSE N' Tage' END,
+                                   N' hinter dem Stichtag')
+                  END) AS lead_text
+    FROM qa.v_data_freshness AS f
+    LEFT JOIN dim.marketplace AS m ON m.marketplace_code = f.marketplace_code
+),
+-- one row per check: number of rows, number of red rows, text of the most severe row
+stats AS (
+    SELECT 'revenue_reconciliation' AS check_code, COUNT(*) AS n,
+           SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END) AS n_red,
+           MAX(CASE WHEN rn = 1 THEN lead_text END) AS lead_text
+    FROM revenue
     UNION ALL
-    SELECT 'data_freshness', COUNT(*),
-           CASE WHEN COUNT(*) = 0 THEN 'gruen'
-                WHEN SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END) > 0 THEN 'rot'
-                ELSE 'gelb' END
-    FROM qa.v_data_freshness
+    SELECT 'payout_reconciliation', COUNT(*), SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END),
+           MAX(CASE WHEN rn = 1 THEN lead_text END)
+    FROM payout
+    UNION ALL
+    SELECT 'stock_movement', COUNT(*), SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END),
+           MAX(CASE WHEN rn = 1 THEN lead_text END)
+    FROM stock
+    UNION ALL
+    SELECT 'duplicate_orders', COUNT(*), SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END), NULL
+    FROM duplicates
+    UNION ALL
+    SELECT 'snapshot_gaps', COUNT(*), SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END), NULL
+    FROM gaps
+    UNION ALL
+    SELECT 'price_outliers', COUNT(*), SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END),
+           MAX(CASE WHEN rn = 1 THEN lead_text END)
+    FROM outliers
+    UNION ALL
+    SELECT 'data_freshness', COUNT(*), SUM(CASE WHEN status = 'rot' THEN 1 ELSE 0 END),
+           MAX(CASE WHEN rn = 1 THEN lead_text END)
+    FROM freshness
+),
+rated AS (
+    SELECT st.check_code, st.n AS affected_rows,
+           CASE WHEN st.n = 0 THEN 'gruen' WHEN st.n_red > 0 THEN 'rot' ELSE 'gelb' END AS status,
+           CASE
+               WHEN st.n = 0 THEN N'Ohne Befund'
+               WHEN st.check_code = 'duplicate_orders' THEN
+                   CONCAT(st.n, CASE WHEN st.n = 1 THEN N' doppelt gelieferte Bestellposition'
+                                     ELSE N' doppelt gelieferte Bestellpositionen' END,
+                          CASE WHEN st.n_red = 0 THEN N', im ETL entfernt'
+                               WHEN st.n_red = st.n THEN N', nicht bereinigt'
+                               ELSE CONCAT(N', davon ', st.n_red, N' nicht bereinigt') END)
+               WHEN st.check_code = 'snapshot_gaps' THEN
+                   CONCAT(st.n, CASE WHEN st.n = 1 THEN N' Tag' ELSE N' Tage' END, N' ohne Lager-Snapshot',
+                          CASE WHEN st.n <= 5 THEN CONCAT(N' (', g.days, N')') ELSE N'' END,
+                          CASE WHEN st.n_red = 0 THEN N', Bestand fortgeschrieben'
+                               WHEN st.n_red = st.n THEN N', nicht fortgeschrieben'
+                               ELSE CONCAT(N', davon ', st.n_red, N' nicht fortgeschrieben') END)
+               WHEN st.n = 1 THEN st.lead_text
+               WHEN st.check_code = 'revenue_reconciliation' THEN
+                   CONCAT(st.n, N' Monate auffällig, am stärksten: ', st.lead_text)
+               WHEN st.check_code = 'payout_reconciliation' THEN
+                   CONCAT(st.n, N' Abweichungen im Settlement, zuerst: ', st.lead_text)
+               WHEN st.check_code = 'stock_movement' THEN
+                   CONCAT(st.n, N' ungeklärte Bestandsrückgänge, größter: ', st.lead_text)
+               WHEN st.check_code = 'price_outliers' AND st.n_red = 0 THEN
+                   CONCAT(st.n, N' Preis-Ausreißer, alle im ETL korrigiert')
+               WHEN st.check_code = 'price_outliers' THEN
+                   CONCAT(st.n, N' Preis-Ausreißer, davon ', st.n_red, N' nicht korrigierbar, z. B.: ', st.lead_text)
+               ELSE CONCAT(st.n, N' Quellen nicht aktuell, am stärksten: ', st.lead_text)
+           END AS finding
+    FROM stats AS st
+    CROSS JOIN gap_list AS g
 )
 SELECT c.sort_order, c.check_code, c.check_name, c.description, c.data_layer,
-       s.status, s.affected_rows, c.tolerance
+       r.status, r.affected_rows, CAST(r.finding AS nvarchar(500)) AS finding, c.tolerance
 FROM (VALUES
     (1, 'revenue_reconciliation', N'Umsatzabgleich',
      N'Vergleicht den Marktplatz-Umsatz netto je Monat und Marktplatz mit dem Nettoumsatz der Buchhaltung.',
-     'core', N'gelb ab 0,5 %, rot ab 1 % Abweichung'),
+     'core', N'bis 1 % grün, darüber rot'),
     (2, 'payout_reconciliation', N'Auszahlungsabgleich',
      N'Prüft je Bestellung, ob alle erwarteten Settlement-Zeilen da sind und die Beträge zu Bestellung und Retoure passen.',
      'core', N'jede fehlende oder abweichende Settlement-Zeile'),
@@ -367,16 +475,16 @@ FROM (VALUES
      'core', N'Rückgang größer als Verkauf minus wiederverkäufliche Retouren'),
     (4, 'duplicate_orders', N'Doppelte Bestellpositionen',
      N'Findet Bestellpositionen (Bestellnummer und SKU), die im Bestellreport mehrfach geliefert wurden.',
-     'stg', N'jede doppelt gelieferte Position'),
+     'stg', N'jede doppelt gelieferte Position; gelb, wenn im ETL entfernt'),
     (5, 'snapshot_gaps', N'Snapshot-Lücken',
      N'Findet Kalendertage im Datenzeitraum, an denen kein einziger Lagerbestand geliefert wurde.',
-     'stg', N'jeder fehlende Kalendertag'),
+     'stg', N'jeder fehlende Kalendertag; gelb, wenn im ETL fortgeschrieben'),
     (6, 'price_outliers', N'Preis-Ausreißer',
      N'Findet gelieferte Stückpreise, die um mehr als 50 % vom Listenpreis des Produkts abweichen.',
-     'stg', N'Abweichung größer als 50 % vom Listenpreis'),
+     'stg', N'Abweichung größer als 50 % vom Listenpreis; gelb, wenn im ETL korrigiert'),
     (7, 'data_freshness', N'Aktualität',
      N'Prüft den Datenstand jeder Quelle gegen den Stichtag der Daten, die Werbung je Marktplatz.',
-     N'core/stg', N'Tagesquellen rot ab 2 Tagen hinter dem Stichtag oder ganz ohne Daten, Monatsquellen rot ohne Stichtag-Monat')
+     N'core/stg', N'Tagesquellen bis 1 Tag hinter dem Stichtag grün, sonst oder ganz ohne Daten rot; Monatsquellen rot ohne Stichtag-Monat')
 ) AS c(sort_order, check_code, check_name, description, data_layer, tolerance)
-INNER JOIN stats AS s ON s.check_code = c.check_code;
+INNER JOIN rated AS r ON r.check_code = c.check_code;
 GO

@@ -71,18 +71,22 @@ Views auf `dim`/`core`, angelegt in `sql/05_views_rpt.sql` (mit `db-init.sh`). F
 
 | View | Zweck | Eine Zeile = |
 |---|---|---|
-| `rpt.v_contribution_margin` | DB-Bausteine (Umsatz, Einkaufspreis, Gebühren, Versand, Werbung, Retouren) für den Wasserfall | ein Monat, Marktplatz, Lieferland, SKU |
-| `rpt.v_stock_coverage` | Bestand, Reichweite, Ausverkaufsdatum, Status am Stichtag | eine SKU |
+| `rpt.v_contribution_margin` | DB-Bausteine (Umsatz, Einkaufspreis, Gebühren, Versand, Werbung, Retouren) für den Wasserfall, DB-Quote, Retourenquote mit Reife-Kennzeichen | ein Monat, Marktplatz, Lieferland, SKU |
+| `rpt.v_contribution_margin_total` | dieselben DB-Bausteine über den Gesamtzeitraum, mit DB-Quote und Retourenquote | ein Marktplatz, Lieferland, SKU |
+| `rpt.v_stock_coverage` | Bestand, Lagerwert zu Einkaufspreisen, Reichweite, Ausverkaufsdatum, Status am Stichtag | eine SKU |
 | `rpt.v_ad_efficiency` | Werbekennzahlen je Kampagne (Spend, Werbeumsatz, CTR, ACoS, Flag über Ziel, Datenstand Werbung) | ein Monat, Marktplatz, Kampagne |
-| `rpt.v_ad_tacos` | TACoS (Spend ÷ Gesamtumsatz netto) mit Datenstand Werbung | ein Monat, Marktplatz |
+| `rpt.v_ad_tacos` | ACoS und TACoS des Marktplatzes (Spend, Werbeumsatz, Gesamtumsatz) mit Datenstand Werbung | ein Monat, Marktplatz |
 | `rpt.v_return_rate` | Verkaufte/retournierte Stück, Retourenquote, häufigster Grund | eine SKU, Marktplatz |
 | `rpt.v_return_reasons` | Stück und Anteil je Retourengrund | eine SKU, Marktplatz, Grund |
+| `rpt.v_return_rate_marketplace` | Retourenquote je Marktplatz und gesamt (Gesamtzeitraum) | ein Marktplatz bzw. Gesamt |
+| `rpt.v_return_reasons_total` | Retourengründe mit Anteil je Marktplatz und gesamt | ein Marktplatz bzw. Gesamt, Grund |
 | `rpt.v_plan_actual` | Soll-Ist für Umsatz und DB mit Abweichung in % | ein Monat, Marktplatz |
-| `rpt.v_kpi_month` | Monatsübersicht (Umsatz, DB, Werbung, Retouren, Datenstand Werbung) für die Überblicksseite | ein Monat |
+| `rpt.v_kpi_month` | Monatsübersicht (Umsatz, DB, Werbung, Retouren, Datenstand Werbung) mit Gesamtwerten für die Kacheln (Soll und Abweichung, TACoS, Retourenquote mit Vormonat, DB-Quote) | ein Monat |
+| `rpt.v_recommendations` | drei Management-Empfehlungen (Deckungsbeitrag, Lager, Werbung) für den Stichtagsmonat | eine Empfehlung |
 
 ## qa – Plausibilitätsprüfungen
 
-Views auf `dim`/`core`/`stg`, angelegt in `sql/06_views_qa.sql` (mit `db-init.sh`). Jede Detail-View liefert nur die auffälligen Zeilen mit Status je Zeile; `qa.v_check_summary` rollt sie zu einer Zeile je Prüfung mit Ampel (`gruen`/`gelb`/`rot`) auf. Abgleiche über Quellen hinweg laufen auf `core`, Prüfungen der Lieferung selbst auf `stg`. Details: `docs/PRUEFUNGEN.md`.
+Views auf `dim`/`core`/`stg`, angelegt in `sql/06_views_qa.sql` (mit `db-init.sh`). Jede Detail-View liefert nur die auffälligen Zeilen mit Status je Zeile (`rot` = prüfen, `gelb` = auffällig, aber im etl bereinigt); `qa.v_check_summary` rollt sie zu einer Zeile je Prüfung mit Ampel (`gruen`/`gelb`/`rot`), Reihenfolge (`sort_order`) und dem Befund in einem Satz (`finding`) auf. Abgleiche über Quellen hinweg laufen auf `core`, Prüfungen der Lieferung selbst auf `stg`. Details: `docs/PRUEFUNGEN.md`.
 
 | View | Prüfung |
 |---|---|
@@ -93,6 +97,19 @@ Views auf `dim`/`core`/`stg`, angelegt in `sql/06_views_qa.sql` (mit `db-init.sh
 | `qa.v_snapshot_gaps` | Kalendertage ohne Lager-Snapshot |
 | `qa.v_price_outliers` | Stückpreise mit mehr als 50 % Abweichung vom Listenpreis |
 | `qa.v_data_freshness` | Datenstand je Quelle (Werbung je Marktplatz) gegen den Stichtag |
+
+## Datenvertrag (Snapshot und API)
+
+Das Dashboard bekommt die Daten der `rpt`- und `qa`-Views in genau einem Format, egal ob aus dem Snapshot (`frontend/public/data/`, erzeugt von `uv run python -m loader.export_snapshot`) oder später live aus der API (`GET /api/views/<schema>.<view>`). Beide nutzen dieselbe Funktion `cockpit_db.views.read_view`.
+
+- Je View eine Datei `<schema>.<view>.json`, z. B. `rpt.v_kpi_month.json`:
+  `{"view": "rpt.v_kpi_month", "generated_at": "2026-12-09T13:00:10Z", "rows": [{"month_start": "2026-11-01", ...}, ...]}`
+- Spaltennamen exakt wie in der View, Zeilen sortiert nach allen Spalten (gleiche Daten ergeben dieselbe Datei).
+- Typen: decimal/int → JSON-Zahl, date → `"YYYY-MM-DD"`, datetime → ISO-String (ohne Zeitzone; `loaded_at` ist UTC), bit → `true`/`false`, leer → `null`. Ja/Nein-Spalten (`is_*`, `*_complete`, `*_mature`, `above_target`) sind in den Views immer `bit` (`CAST(... AS bit)`), damit sie als `true`/`false` ankommen und nicht als 1/0; ein Test prüft das für alle Views.
+- Quoten und Abweichungen stehen als Anteil (0,042 = 4,2 %), in allen Views einheitlich.
+- `meta.json`: `{"generated_at": ..., "data_as_of": "2026-11-30", "views": [...], "synthetic": true, "shop": "Demo Living GmbH (fiktiv)"}`. `data_as_of` ist der Stichtag (letzter Lagertag, wie in `rpt.v_stock_coverage`).
+- Welche Views es gibt, kommt aus `INFORMATION_SCHEMA.VIEWS` (Schemas `rpt` und `qa`). Diese Liste ist zugleich die Whitelist: Andere Namen werden abgelehnt, bevor eine Abfrage läuft. Eine neue View erscheint beim nächsten Export automatisch; Dateien entfernter Views löscht der Export.
+- Python rechnet nichts: Es wandelt nur Typen um.
 
 ## etl – Bereinigungsregeln
 
