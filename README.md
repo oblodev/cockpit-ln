@@ -51,7 +51,7 @@ TODO
    docker compose up -d
    docker compose ps
    ```
-3. **Datenbank und Schemas anlegen:** Führt alle Skripte `sql/NN_*.sql` der Reihe nach aus – Schemas, Tabellen, etl-Prozeduren und die Kennzahlen-Views (`rpt`, Formeln in `docs/KENNZAHLEN.md`). Das Skript kann beliebig oft wiederholt werden.
+3. **Datenbank und Schemas anlegen:** Führt alle Skripte `sql/NN_*.sql` der Reihe nach aus – Schemas, Tabellen, etl-Prozeduren, die Kennzahlen-Views (`rpt`, Formeln in `docs/KENNZAHLEN.md`) und die Prüf-Views (`qa`, siehe `docs/PRUEFUNGEN.md`). Das Skript kann beliebig oft wiederholt werden.
    ```bash
    ./scripts/db-init.sh
    ```

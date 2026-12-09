@@ -22,7 +22,7 @@ flowchart LR
 | `dim` | Stammdaten: Länder, Marktplätze, erlaubte Kanäle, Produkte, Versandpauschalen, Kalender. |
 | `core` | Bereinigte Fakten mit sauberen Typen, Schlüsseln und Fremdschlüsseln auf `dim`. Grundlage aller Kennzahlen. |
 | `rpt` | Kennzahlen-Views für API und Dashboard. Formeln und Annahmen: `docs/KENNZAHLEN.md`. |
-| `qa` | Plausibilitätsprüfungen mit Ampel (Meilenstein 3). |
+| `qa` | Plausibilitätsprüfungen mit Ampel. Fragen, Vergleiche und Toleranzen: `docs/PRUEFUNGEN.md`. |
 
 ## stg – Rohdaten
 
@@ -79,6 +79,20 @@ Views auf `dim`/`core`, angelegt in `sql/05_views_rpt.sql` (mit `db-init.sh`). F
 | `rpt.v_return_reasons` | Stück und Anteil je Retourengrund | eine SKU, Marktplatz, Grund |
 | `rpt.v_plan_actual` | Soll-Ist für Umsatz und DB mit Abweichung in % | ein Monat, Marktplatz |
 | `rpt.v_kpi_month` | Monatsübersicht (Umsatz, DB, Werbung, Retouren, Datenstand Werbung) für die Überblicksseite | ein Monat |
+
+## qa – Plausibilitätsprüfungen
+
+Views auf `dim`/`core`/`stg`, angelegt in `sql/06_views_qa.sql` (mit `db-init.sh`). Jede Detail-View liefert nur die auffälligen Zeilen mit Status je Zeile; `qa.v_check_summary` rollt sie zu einer Zeile je Prüfung mit Ampel (`gruen`/`gelb`/`rot`) auf. Abgleiche über Quellen hinweg laufen auf `core`, Prüfungen der Lieferung selbst auf `stg`. Details: `docs/PRUEFUNGEN.md`.
+
+| View | Prüfung |
+|---|---|
+| `qa.v_revenue_reconciliation` | Marktplatz-Umsatz vs. Buchhaltung je Monat × Marktplatz |
+| `qa.v_payout_reconciliation` | erwartete Settlement-Zeilen und -Beträge je Bestellung und Retoure |
+| `qa.v_stock_movement` | Bestandsrückgang größer als Verkauf minus wiederverkäufliche Retouren |
+| `qa.v_duplicate_orders` | doppelt gelieferte Bestellpositionen |
+| `qa.v_snapshot_gaps` | Kalendertage ohne Lager-Snapshot |
+| `qa.v_price_outliers` | Stückpreise mit mehr als 50 % Abweichung vom Listenpreis |
+| `qa.v_data_freshness` | Datenstand je Quelle (Werbung je Marktplatz) gegen den Stichtag |
 
 ## etl – Bereinigungsregeln
 
