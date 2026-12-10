@@ -9,10 +9,31 @@ const API_BASE: string = import.meta.env.VITE_API_BASE ?? '/api';
 
 /** Fehler mit einer Meldung, die man im Dashboard zeigen kann. */
 export class DataError extends Error {
-  constructor(message: string) {
+  /** HTTP-Status der gescheiterten Antwort; null bei Netzwerk-/Vertragsfehlern. */
+  readonly status: number | null;
+  /** Fehlercode aus dem Antwortkörper, z. B. "database_unavailable" bei 503. */
+  readonly errorCode: string | null;
+
+  constructor(message: string, status: number | null = null, errorCode: string | null = null) {
     super(message);
     this.name = 'DataError';
+    this.status = status;
+    this.errorCode = errorCode;
   }
+}
+
+/** Fehlercode aus dem Antwortkörper lesen, wenn die API JSON liefert (best effort). */
+async function readErrorCode(response: Response): Promise<string | null> {
+  try {
+    const payload: unknown = await response.json();
+    if (typeof payload === 'object' && payload !== null) {
+      const error = (payload as { error?: unknown }).error;
+      if (typeof error === 'string') return error;
+    }
+  } catch {
+    // kein JSON im Fehlerkörper – dann gibt es auch keinen Code
+  }
+  return null;
 }
 
 async function getJson(url: string): Promise<unknown> {
@@ -23,7 +44,8 @@ async function getJson(url: string): Promise<unknown> {
     throw new DataError(`Keine Verbindung zu ${url}`);
   }
   if (!response.ok) {
-    throw new DataError(`${url} antwortet mit HTTP ${response.status}`);
+    const errorCode = await readErrorCode(response);
+    throw new DataError(`${url} antwortet mit HTTP ${response.status}`, response.status, errorCode);
   }
   // Der Vite-Dev-Server beantwortet unbekannte Pfade mit der SPA-Seite
   // (HTML, HTTP 200). HTML statt JSON heißt: die API läuft dort nicht.

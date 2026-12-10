@@ -17,12 +17,12 @@ import {
 } from 'react';
 import { DataError, loadLiveView, loadSnapshotMeta, loadSnapshotView } from './client';
 import {
-  LIVE_CONCURRENCY,
   LIVE_SLOW_HINT_MS,
   liveNotice as buildLiveNotice,
   livePendingText as buildLivePendingText,
+  loadLiveViews,
   mergeLiveResults,
-  settleWithLimit,
+  pointsToPausedDatabase,
   totalFailureMessage,
 } from './liveLoad';
 import type {
@@ -201,6 +201,8 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
   const [liveProgress, setLiveProgress] = useState<{ loaded: number; total: number } | null>(
     null,
   );
+  /** Versuchs-Zähler des Weckrufs (1 = erster Versuch, 0 = keine Wiederholung aktiv). */
+  const [wakeupAttempt, setWakeupAttempt] = useState(0);
   const [liveLoading, setLiveLoading] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
 
@@ -241,7 +243,9 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
   const loadLive = useCallback(async () => {
     setLiveLoading(true);
     setLiveError(null);
-    setLiveProgress({ loaded: 0, total: VIEW_NAMES.length });
+    // Noch kein Fortschritt: Erst der Weckruf muss durch sein.
+    setLiveProgress(null);
+    setWakeupAttempt(1);
     // Läuft das Laden länger als ~2 s, zeigt der Kopf einen Aufwach-Hinweis
     // (Azure SQL wacht aus der Pause auf, das dauert 5–15 s).
     const slowTimer = setTimeout(() => setLiveSlow(true), LIVE_SLOW_HINT_MS);
@@ -249,26 +253,43 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
     // da ist: Auch nach einem Totalausfall beschreibt er weiterhin die
     // sichtbaren Zeilen – der "Gemischt"-Chip hat dann keinen leeren Tooltip.
     try {
-      const results = await settleWithLimit(
-        VIEW_NAMES,
-        LIVE_CONCURRENCY,
+      // Live-Laden mit Weckruf (loadLiveViews): Erst rpt.v_kpi_month – antwortet
+      // die Datenbank mit 503 database_unavailable, wiederholt das Frontend
+      // selbst (~5 s Abstand, Gesamtgrenze ~90 s), bis sie antwortet. Erst
+      // danach laufen die übrigen Views mit max. 4 parallel. Scheitert der
+      // Weckruf mit 404/500/Netz, blockiert er nicht: Der Rest läuft
+      // trotzdem, der Weckruf fällt auf den Snapshot zurück.
+      const results = await loadLiveViews(
         (view) => loadLiveView<unknown>(view),
-        (loaded) => setLiveProgress({ loaded, total: VIEW_NAMES.length }),
+        VIEW_NAMES,
+        {
+          onRetry: setWakeupAttempt,
+          onWakeupDone: () => {
+            // Weckruf-Phase vorbei: Versuchs-Zähler weg, Fortschritt ab 1 von 20.
+            setWakeupAttempt(0);
+            setLiveProgress({ loaded: 1, total: VIEW_NAMES.length });
+          },
+          onProgress: (loaded) => setLiveProgress({ loaded, total: VIEW_NAMES.length }),
+        },
       );
       // Gescheiterte Views fallen auf den Snapshot zurück (nicht auf einen älteren Live-Stand).
       const merged = mergeLiveResults(snapshotRows, VIEW_NAMES, results);
       setRows(merged.rows);
       setSource(merged.source);
       setGeneratedAt(merged.generatedAt);
-      setLiveNotice(buildLiveNotice(merged.failedViews));
+      setLiveNotice(buildLiveNotice(merged.failedViews, merged.databaseUnavailable));
     } catch (error) {
       const message = error instanceof DataError ? error.message : String(error);
       // source ist der Stand vor dem Versuch – genau der bleibt sichtbar.
-      setLiveError(totalFailureMessage(source, message));
+      // Der DB-Zusatz ("wacht womöglich gerade auf") nur bei 503
+      // database_unavailable – vom Weckruf selbst oder von mindestens einer
+      // View beim Totalausfall –, nicht bei 404, 500 oder Netzwerkfehlern.
+      setLiveError(totalFailureMessage(source, message, pointsToPausedDatabase(error)));
     } finally {
       clearTimeout(slowTimer);
       setLiveSlow(false);
       setLiveProgress(null);
+      setWakeupAttempt(0);
       setLiveLoading(false);
     }
   }, [snapshotRows, source]);
@@ -286,13 +307,18 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
   }, [months, selectedMonth]);
 
   // Sichtbarer Hinweis erst, wenn das Laden länger als ~2 s läuft (liveSlow);
-  // bei schnellem Laden sieht man ihn nie.
+  // bei schnellem Laden sieht man ihn nie. Während des Weckrufs nennt er
+  // den Versuch, danach den Fortschritt der Abfragen.
   const livePendingText = useMemo(
     () =>
       liveLoading && liveSlow
-        ? buildLivePendingText(liveProgress?.loaded ?? 0, liveProgress?.total ?? 0)
+        ? buildLivePendingText(
+            liveProgress?.loaded ?? 0,
+            liveProgress?.total ?? 0,
+            wakeupAttempt,
+          )
         : null,
-    [liveLoading, liveSlow, liveProgress],
+    [liveLoading, liveSlow, liveProgress, wakeupAttempt],
   );
 
   const value = useMemo<DashboardData>(
