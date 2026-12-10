@@ -144,10 +144,10 @@ Ich habe das Projekt mit einem kleinen Team aus KI-Agenten gebaut. Konzept, Ents
 
 | Rolle | Aufgabe |
 |---|---|
-| **Leitung** (Claude Code) | zerlegt jeden Meilenstein in kleine Aufgaben, verteilt sie, committet nur nach grünem Test, fasst jeden Meilenstein für mich zusammen |
-| **Entwickler** (Claude Code) | Datenmodell, T-SQL, Loader, API; übernimmt Korrekturen |
-| **vibe** (zweiter Coding-Agent) | baut Frontend-Aufgaben |
-| **Tester** (Claude Code) | prüft jede Abgabe unabhängig und meldet **GRÜN** oder **ROT** mit Befund |
+| **Leitung** (Claude Code, Modell Opus 5.5) | zerlegt jeden Meilenstein in kleine Aufgaben, verteilt sie, committet nur nach grünem Test, fasst jeden Meilenstein für mich zusammen |
+| **Entwickler** (Claude Code, Modell Opus 5.5) | Datenmodell, T-SQL, Loader, API; übernimmt Korrekturen |
+| **vibe** (Mistral Vibe, Modell GLM 5.3, Stufe „high“) | baut Frontend-Aufgaben |
+| **Tester** (Claude Code, Modell Opus 5.5) | prüft jede Abgabe unabhängig und meldet **GRÜN** oder **ROT** mit Befund |
 
 **Ablauf je Aufgabe:** Auftrag als kurze Spezifikation → Umsetzung → unabhängige Prüfung (pytest, vitest, Browser-Test) → bei ROT Korrektur und neue Prüfung → Commit. Gepusht, in Azure angelegt oder am Konzept geändert wurde nur nach meiner ausdrücklichen Freigabe. Jede größere Entscheidung steht mit Begründung in [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md).
 
