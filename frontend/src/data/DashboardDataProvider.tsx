@@ -1,9 +1,10 @@
 // Zentrale Datenhaltung des Dashboards: lädt beim Start den Snapshot
 // (meta.json + Views) und auf Klick "Live laden" dieselben Views von der API
 // (höchstens LIVE_CONCURRENCY gleichzeitig). Scheitert Live ganz, bleibt der
-// Snapshot sichtbar und es erscheint eine Meldung; scheitern nur einzelne Views,
-// behalten diese ihre Snapshot-Zeilen, die Quelle heißt "gemischt" und ein
-// Hinweis nennt die Views.
+// bisherige Stand sichtbar – Snapshot oder ein älterer Live-/gemischter
+// Stand – und die Meldung sagt, was stehen bleibt; scheitern nur einzelne
+// Views, behalten diese ihre Snapshot-Zeilen, die Quelle heißt "gemischt" und
+// ein Hinweis nennt die Views.
 
 import {
   createContext,
@@ -15,7 +16,7 @@ import {
   type ReactNode,
 } from 'react';
 import { DataError, loadLiveView, loadSnapshotMeta, loadSnapshotView } from './client';
-import { LIVE_CONCURRENCY, liveNotice as buildLiveNotice, mergeLiveResults, settleWithLimit } from './liveLoad';
+import { LIVE_CONCURRENCY, liveNotice as buildLiveNotice, mergeLiveResults, settleWithLimit, totalFailureMessage } from './liveLoad';
 import type {
   AdEfficiencyRow,
   AdTacosRow,
@@ -204,7 +205,7 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
         setLoadError(
           `Snapshot konnte nicht geladen werden (${message}). ` +
             'Bitte den Snapshot-Export ausführen (uv run python -m loader.export_snapshot) ' +
-            'oder VITE_DATA_BASE setzen – siehe frontend/README.md.',
+            'oder VITE_DATA_BASE setzen.',
         );
       } finally {
         if (!cancelled) setLoading(false);
@@ -220,7 +221,9 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
   const loadLive = useCallback(async () => {
     setLiveLoading(true);
     setLiveError(null);
-    setLiveNotice(null);
+    // Der Hinweis zum gemischten Stand bleibt stehen, bis ein neuer Stand
+    // da ist: Auch nach einem Totalausfall beschreibt er weiterhin die
+    // sichtbaren Zeilen – der "Gemischt"-Chip hat dann keinen leeren Tooltip.
     try {
       const results = await settleWithLimit(VIEW_NAMES, LIVE_CONCURRENCY, (view) =>
         loadLiveView<unknown>(view),
@@ -233,14 +236,12 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
       setLiveNotice(buildLiveNotice(merged.failedViews));
     } catch (error) {
       const message = error instanceof DataError ? error.message : String(error);
-      setLiveError(
-        `Live laden ist fehlgeschlagen (${message}). ` +
-          'Lokal läuft die API meist nicht – der Snapshot bleibt sichtbar.',
-      );
+      // source ist der Stand vor dem Versuch – genau der bleibt sichtbar.
+      setLiveError(totalFailureMessage(source, message));
     } finally {
       setLiveLoading(false);
     }
-  }, [snapshotRows]);
+  }, [snapshotRows, source]);
 
   const months = useMemo(() => {
     const kpi = rows['rpt.v_kpi_month'];

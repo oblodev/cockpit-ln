@@ -120,6 +120,14 @@ describe('formatQaValue', () => {
     expect(formatQaValue('month_start', '2026-08-01')).toBe('08/2026');
   });
 
+  it('zeigt Marktplatz-Codes als Klartext (OTTO -> Otto)', () => {
+    expect(formatQaValue('marketplace_code', 'AMAZON')).toBe('Amazon');
+    expect(formatQaValue('marketplace_code', 'OTTO')).toBe('Otto');
+    expect(formatQaValue('marketplace_code', 'BOL')).toBe('bol.com');
+    // unbekannte Codes bleiben unverändert
+    expect(formatQaValue('marketplace_code', 'EBAY')).toBe('EBAY');
+  });
+
   it('formatiert ISO-Datum-Strings als Datum und Booleans als ja/nein', () => {
     expect(formatQaValue('missing_date', '2026-03-14')).toBe('14.03.2026');
     expect(formatQaValue('above_target', true)).toBe('ja');

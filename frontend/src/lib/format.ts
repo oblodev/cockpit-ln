@@ -19,6 +19,8 @@ function euroFormatter(decimals: number): Intl.NumberFormat {
       currency: 'EUR',
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
+      // kein "−0 €": gerundete negative Winzigbeträge zeigen kein Minus
+      signDisplay: 'negative',
     });
     euroCache.set(decimals, formatter);
   }
@@ -31,6 +33,8 @@ function numberFormatter(decimals: number): Intl.NumberFormat {
     formatter = new Intl.NumberFormat('de-DE', {
       minimumFractionDigits: decimals,
       maximumFractionDigits: decimals,
+      // kein "−0,0 %": gerundete negative Winzigwerte zeigen kein Minus
+      signDisplay: 'negative',
     });
     numberCache.set(decimals, formatter);
   }

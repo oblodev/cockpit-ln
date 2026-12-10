@@ -7,6 +7,7 @@ import { useMemo } from 'react';
 import { EChart } from '../components/EChart';
 import { TOTAL_PERIOD, useDashboardData } from '../data/DashboardDataProvider';
 import { formatDate, formatEuro, formatMonthLabel, formatMonthShort, formatPercent } from '../lib/format';
+import { asFlag } from '../lib/flags';
 import {
   campaignHistory,
   campaignVerdict,
@@ -71,7 +72,7 @@ export function AdsPage() {
 
   const incompleteUntil = useMemo(() => {
     for (const { adDataComplete, adDataUntil } of tacosByMp.values()) {
-      if (adDataComplete === false) return adDataUntil;
+      if (asFlag(adDataComplete) === false) return adDataUntil;
     }
     return null;
   }, [tacosByMp]);
@@ -96,7 +97,7 @@ export function AdsPage() {
       {incompleteUntil && (
         <div className="hint-box" role="status">
           Werbedaten unvollständig: sie reichen nur bis {formatDate(incompleteUntil)}. Werbekosten,
-          ACoS und TACoS dieses Monats sind zu niedrig (siehe docs/KENNZAHLEN.md).
+          ACoS und TACoS dieses Monats sind zu niedrig.
         </div>
       )}
 

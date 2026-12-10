@@ -11,6 +11,7 @@ import {
   formatPercent,
   formatPercentSigned,
 } from './format';
+import { marketplaceLabel } from './marketplaces';
 
 export type QaStatus = 'rot' | 'gelb' | 'gruen';
 
@@ -115,6 +116,8 @@ export function formatQaValue(key: string, value: string | number | boolean | nu
   if (typeof value === 'string') {
     if (/^\d{4}-\d{2}-\d{2}T/.test(value)) return formatDateTimeVienna(value);
     if (key === 'month_start') return formatMonthYear(value);
+    // Marktplatz-Codes als Klartext anzeigen (OTTO -> Otto)
+    if (key === 'marketplace_code') return marketplaceLabel(value);
     if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDate(value);
     return value;
   }

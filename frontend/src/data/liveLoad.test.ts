@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { DataError } from './client';
-import { LIVE_CONCURRENCY, liveNotice, mergeLiveResults, settleWithLimit } from './liveLoad';
+import {
+  LIVE_CONCURRENCY,
+  liveNotice,
+  mergeLiveResults,
+  settleWithLimit,
+  totalFailureMessage,
+} from './liveLoad';
 import type { ViewResponse } from './types';
 
 type Rows = Record<'rpt.v_kpi_month' | 'qa.v_check_summary' | 'qa.v_payout_reconciliation', unknown[] | null>;
@@ -70,6 +76,29 @@ describe('liveNotice', () => {
 
   it('ist leer, wenn alles live kam', () => {
     expect(liveNotice([])).toBeNull();
+  });
+});
+
+describe('totalFailureMessage', () => {
+  it('sagt nach einem reinen Snapshot, dass der Snapshot sichtbar bleibt', () => {
+    expect(totalFailureMessage('snapshot', 'HTTP 503')).toBe(
+      'Live laden ist fehlgeschlagen (HTTP 503). ' +
+        'Lokal läuft die API meist nicht – der Snapshot bleibt sichtbar.',
+    );
+  });
+
+  it('sagt nach einem Live-Stand, dass der bisherige Stand sichtbar bleibt', () => {
+    expect(totalFailureMessage('live', 'HTTP 503')).toBe(
+      'Live laden ist fehlgeschlagen (HTTP 503). ' +
+        'Es gibt keine neuen Daten – der bisherige Live-Stand bleibt sichtbar.',
+    );
+  });
+
+  it('sagt nach einem gemischten Stand, dass genau dieser sichtbar bleibt', () => {
+    expect(totalFailureMessage('mixed', 'HTTP 503')).toBe(
+      'Live laden ist fehlgeschlagen (HTTP 503). ' +
+        'Es gibt keine neuen Daten – der bisherige gemischte Stand bleibt sichtbar.',
+    );
   });
 });
 

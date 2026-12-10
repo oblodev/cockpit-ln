@@ -3,6 +3,8 @@
 // werden hier NICHT berechnet – die kommen fertig aus den Views.
 
 import type { AdTacosRow, KpiMonthRow, PlanActualRow } from '../data/types';
+import { asFlag } from './flags';
+import { MARKETPLACES } from './marketplaces';
 
 /** Monate aufsteigend sortieren (month_start ist "YYYY-MM-01", Textsortierung genügt). */
 export function sortedMonthStarts(rows: KpiMonthRow[]): string[] {
@@ -50,13 +52,6 @@ export interface MarketplaceTacos {
   adDataComplete: boolean | null;
 }
 
-/** Anzeigereihenfolge und deutsche Namen der Marktplätze. */
-const MARKETPLACES: { code: string; label: string }[] = [
-  { code: 'AMAZON', label: 'Amazon' },
-  { code: 'OTTO', label: 'Otto' },
-  { code: 'BOL', label: 'bol.com' },
-];
-
 /** TACoS je Marktplatz für einen Monat – Werte direkt aus rpt.v_ad_tacos. */
 export function tacosForMonth(rows: AdTacosRow[], monthStart: string): MarketplaceTacos[] {
   const byCode = new Map(rows.filter((row) => row.month_start === monthStart)
@@ -67,7 +62,7 @@ export function tacosForMonth(rows: AdTacosRow[], monthStart: string): Marketpla
       code,
       label,
       tacos: row?.tacos ?? null,
-      adDataComplete: row?.ad_data_complete ?? null,
+      adDataComplete: asFlag(row?.ad_data_complete),
     };
   });
 }

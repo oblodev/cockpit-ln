@@ -6,7 +6,7 @@
 // nicht an und zeigen stattdessen den letzten Monat.
 
 import { useDashboardData, TOTAL_PERIOD } from '../data/DashboardDataProvider';
-import { formatDate, formatDateTime, formatMonthLabel } from '../lib/format';
+import { formatDate, formatDateTimeVienna, formatMonthLabel } from '../lib/format';
 import { effectiveMonth } from '../lib/period';
 
 export type MonthMode = 'select' | 'select-month' | 'stichtag' | 'total';
@@ -44,7 +44,7 @@ export function PageHeader({
           title={source === 'mixed' ? liveNotice ?? undefined : undefined}
         >
           {source === 'live' ? 'Live' : source === 'mixed' ? 'Gemischt: Live' : 'Snapshot'}
-          {generatedAt ? ` vom ${formatDateTime(generatedAt)}` : ''}
+          {generatedAt ? ` vom ${formatDateTimeVienna(generatedAt)}` : ''}
           {source === 'mixed' ? ' + Snapshot' : ''}
         </span>
         {monthMode === 'stichtag' ? (

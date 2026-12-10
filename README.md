@@ -8,91 +8,154 @@
 
 ## Worum es geht
 
-TODO
+Ein Online-Händler verkauft Küchen- und Alltagsprodukte über Amazon, Otto und bol.com und bekommt von jedem Marktplatz andere Berichte: Bestellungen, Abrechnungen, Lager, Werbung, Retouren. Das Daten-Cockpit führt diese Quellen in einer Datenbank zusammen, prüft sie auf Fehler und rechnet daraus einheitliche Kennzahlen wie Deckungsbeitrag, Werbekostenquote und Lagerreichweite. Ein Dashboard zeigt auf sechs Seiten, wo der Shop Geld verdient, wo er Geld verliert und was als Nächstes zu tun ist.
+
+Alle Daten sind synthetisch: erzeugt mit festem Zufalls-Seed für den fiktiven Shop **Demo Living GmbH (fiktiv)**, Zeitraum Dezember 2025 bis November 2026, Datenstand 30.11.2026. Ein Banner auf jeder Seite des Dashboards weist darauf hin.
+
+Kurzfassung der Ergebnisse für Nicht-Techniker: [`docs/MANAGEMENT-SUMMARY.md`](docs/MANAGEMENT-SUMMARY.md).
 
 ## Live-Demo
 
-TODO
+**https://delightful-pebble-016fbb90f.3.azurestaticapps.net**
+
+- **Standard: Snapshot.** Das Dashboard öffnet sofort mit einem Snapshot der Datenbank (JSON-Dateien, mit dem Code ausgeliefert). Oben auf jeder Seite steht „Snapshot vom …“.
+- **„Live laden“** holt dieselben Zahlen direkt aus der Azure SQL Database. Die Datenbank läuft im kostenlosen Free Offer und pausiert, wenn sie nicht gebraucht wird. Beim ersten Klick kann das Aufwachen bis etwa eine Minute dauern. So lange und bei jedem Fehler bleibt der Snapshot sichtbar, mit einem Hinweis. Kommen nur einzelne Views nicht live, zeigt das Dashboard für diese den Snapshot und kennzeichnet die Quelle als „Gemischt“.
 
 ## Welche Frage beantwortet jede Seite?
 
-TODO
+| Seite | Frage | Was man sieht |
+|---|---|---|
+| Überblick | Wie läuft es diesen Monat? | Kacheln für Umsatz, Deckungsbeitrag, Werbekosten, Retourenquote mit Vormonat und Plan, Umsatz und Deckungsbeitrag je Monat und die drei Empfehlungen des Monats. |
+| Deckungsbeitrag | Womit verdienen wir wirklich Geld? | Ein Wasserfall vom Umsatz bis zum Deckungsbeitrag und eine Tabelle je Produkt, Marktplatz und Land, filterbar nach Monat oder Gesamtzeitraum. |
+| Lager | Was geht bald aus, was liegt zu lange? | Bestand, Lagerwert und Reichweite in Tagen je Produkt zum Stichtag, mit Ausverkaufsdatum und Ampel gegen die Lieferzeit. |
+| Werbung | Lohnt sich die Werbung? | Werbekosten und Werbekostenquote (TACoS) je Marktplatz, die Werbeeffizienz (ACoS) je Monat und alle Kampagnen mit Kennzeichen „über Ziel“. |
+| Retouren | Wo kommen Retouren her? | Retourenquote gesamt und je Marktplatz, je Produkt und Marktplatz sowie die Rückgabegründe mit Anteil. |
+| Datenqualität | Können wir den Zahlen trauen? | Sieben Prüfungen mit Ampel und Befund in einem Satz; per Klick die betroffenen Datenzeilen. |
 
 ## Kennzahlenlogik
 
-TODO
+Alle Kennzahlen entstehen in der Datenbank (T-SQL-Views im Schema `rpt`). Umsätze sind netto, also ohne Umsatzsteuer und nach Abzug der Erstattungen für Retouren. Quoten sind Anteile am jeweiligen Umsatz bzw. an der Stückzahl.
+
+- **Deckungsbeitrag (DB):** DB = Umsatz − Einkaufspreis − Marktplatzgebühren − Versand/Fulfillment − Werbekosten − Retourenkosten. **DB-Quote** = DB ÷ Umsatz.
+- **TACoS** (Werbekosten im Verhältnis zum Gesamtumsatz) = Werbekosten ÷ Umsatz netto, je Monat und Marktplatz.
+- **ACoS** (Werbekosten im Verhältnis zum Umsatz, den die Werbung gebracht hat) = Werbekosten ÷ Werbeumsatz netto, je Kampagne. Ziel: 25 %.
+- **Retourenquote** = retournierte Stück ÷ verkaufte Stück. Ein Bestellmonat gilt erst 30 Tage nach Monatsende als vollständig, deshalb ist die Quote des letzten Monats (November) noch zu niedrig und entsprechend gekennzeichnet.
+- **Lagerreichweite** = Bestand am Stichtag ÷ durchschnittlicher Absatz je Tag der letzten 30 Tage. Ist die Reichweite kürzer als die Lieferzeit, droht ein Engpass.
+- **Soll-Ist** = (Ist − Plan) ÷ Plan, je Monat und Marktplatz, für Umsatz und Deckungsbeitrag.
+
+Alle Formeln mit Annahmen und Rechenbeispielen: [`docs/KENNZAHLEN.md`](docs/KENNZAHLEN.md).
 
 ## Plausibilitätsprüfungen
 
-TODO
+Sieben Prüfungen (Schema `qa`) laufen über die Daten. **Rot** heißt: Abweichung in den Daten, Kennzahlen können falsch sein, bitte klären. **Gelb** heißt: Die Lieferung war fehlerhaft, die Bereinigung hat es behoben. **Grün** heißt: ohne Befund. Ergebnis in den Demo-Daten (Datenstand 30.11.2026):
+
+| # | Prüfung | Ampel | Befund |
+|---|---|---|---|
+| 1 | Umsatzabgleich (Marktplatz gegen Buchhaltung) | 🔴 rot | Otto 08/2026 weicht +4,2 % von der Buchhaltung ab |
+| 2 | Auszahlungsabgleich (Bestellungen gegen Settlement) | 🔴 rot | Amazon-Bestellung 302-0048593-0501621: Provision fehlt im Settlement |
+| 3 | Lagerbewegung (Bestandsrückgang gegen Verkäufe) | 🔴 rot | Pfeffermühle Keramik am 17.09.2026: 40 Stück ohne Verkauf verschwunden |
+| 4 | Doppelte Bestellpositionen | 🟡 gelb | 3 doppelt gelieferte Bestellpositionen, im ETL entfernt |
+| 5 | Snapshot-Lücken (fehlende Lagertage) | 🟡 gelb | 2 Tage ohne Lager-Snapshot (14.03.2026, 22.07.2026), Bestand fortgeschrieben |
+| 6 | Preis-Ausreißer | 🟡 gelb | Stückpreis 1.999,00 € bei Listenpreis 19,99 €, im ETL korrigiert |
+| 7 | Aktualität der Quellen | 🔴 rot | Werbung bol.com: Stand 27.11.2026, 3 Tage hinter dem Stichtag |
+
+Diese Fehler sind bewusst in die synthetischen Daten eingebaut, damit die Prüfungen etwas zu finden haben. Toleranzen und Logik je Prüfung: [`docs/PRUEFUNGEN.md`](docs/PRUEFUNGEN.md).
 
 ## Architektur
 
-TODO
+```mermaid
+flowchart LR
+    gen["Generator (Python)<br/>synthetische CSV-Dateien"] -->|Loader, Python| stg
+
+    subgraph sql["Azure SQL Database"]
+        stg["stg<br/>Rohdaten, unverändert"] --> etl["etl<br/>Stored Procedures:<br/>typisieren, bereinigen"]
+        etl --> core["dim / core<br/>bereinigte Daten"]
+        core --> views["rpt / qa<br/>Views: Kennzahlen und Prüfungen"]
+    end
+
+    views -->|Lese-User cockpit_reader| api["Python-API<br/>(Azure Functions)"]
+    views -->|Export, Python| snap["Snapshot-JSON<br/>(im Repo)"]
+
+    subgraph swa["Azure Static Web Apps"]
+        app["React-Dashboard"]
+    end
+
+    snap --> app
+    api -->|„Live laden“| app
+```
+
+- **Geschäftslogik nur in T-SQL:** Bereinigung (Stored Procedures im Schema `etl`), Kennzahlen (Views in `rpt`) und Prüfungen (Views in `qa`) liegen in der Datenbank. Python lädt nur Daten hinein und exportiert sie wieder, JavaScript zeigt nur an.
+- **Snapshot und API liefern dasselbe Format:** eine JSON-Datei bzw. Antwort je View. Das Dashboard funktioniert deshalb auch dann, wenn die Datenbank pausiert.
+- **Sicherheit:** Die API meldet sich als Lese-User `cockpit_reader` an. Er darf nur die Views in `rpt` und `qa` lesen, keine Tabellen und nichts schreiben. Passwörter stehen nie im Repo.
+- **CI/CD:** GitHub Actions baut und testet das Frontend bei jedem Push auf `main` und deployt Dashboard und API nach Azure Static Web Apps. Die Datenbank befüllt ein eigenes Skript.
+- **Kosten 0 €:** Azure SQL Database im Free Offer (pausiert automatisch, Kontingent je Monat) und Static Web Apps im Free-Plan.
+
+Mehr dazu: [`docs/DEPLOY.md`](docs/DEPLOY.md) (Azure, Kosten, Sicherheit), [`docs/DATENMODELL.md`](docs/DATENMODELL.md) (Tabellen und Datenvertrag), [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Entscheidungen mit Begründung).
 
 ## Figma-Mockup
 
-TODO
+<!-- Platzhalter: Mockup und Screenshots folgen. -->
 
 ## So habe ich Claude Code eingesetzt
 
-TODO
+Ich habe das Projekt mit einem kleinen Team aus KI-Agenten gebaut. Konzept, Entscheidungen und Freigaben lagen bei mir. Die Agenten liefen nebeneinander im Terminal-Multiplexer Herdr:
+
+| Rolle | Aufgabe |
+|---|---|
+| **Leitung** (Claude Code) | zerlegt jeden Meilenstein in kleine Aufgaben, verteilt sie, committet nur nach grünem Test, fasst jeden Meilenstein für mich zusammen |
+| **Entwickler** (Claude Code) | Datenmodell, T-SQL, Loader, API; übernimmt Korrekturen |
+| **vibe** (zweiter Coding-Agent) | baut Frontend-Aufgaben |
+| **Tester** (Claude Code) | prüft jede Abgabe unabhängig und meldet **GRÜN** oder **ROT** mit Befund |
+
+**Ablauf je Aufgabe:** Auftrag als kurze Spezifikation → Umsetzung → unabhängige Prüfung (pytest, vitest, Browser-Test) → bei ROT Korrektur und neue Prüfung → Commit. Gepusht, in Azure angelegt oder am Konzept geändert wurde nur nach meiner ausdrücklichen Freigabe. Jede größere Entscheidung steht mit Begründung in [docs/ENTSCHEIDUNGEN.md](docs/ENTSCHEIDUNGEN.md).
+
+**Was ich selbst gemacht habe:** Konzept und Datenszenario, das Mockup, alle Freigaben nach jedem Meilenstein, das Anlegen der Azure-Ressourcen im Portal und die Durchsicht der Ergebnisse.
+
+**Drei Beispiele, bei denen sich der Ablauf ausgezahlt hat:**
+- **Hängende Tests:** Ein Testlauf blieb stehen. Die Ursache war keine Abfrage, sondern ein Sperrkonflikt. Gefunden haben wir sie über `sys.dm_exec_requests`: Eine wiederverwendete pyodbc-Verbindung hatte eine Transaktion offen gelassen. Wir haben die Ursache in `cockpit_db` behoben, statt das Symptom mit einem `COMMIT` zu überdecken.
+- **Live-Test ROT:** Online lief zunächst alles, nur „Live laden“ fiel durch. 20 gleichzeitige Abfragen überliefen das Zeitlimit, und eine gescheiterte View leerte die Seite ohne Hinweis. Die Korrektur: höchstens vier Abfragen gleichzeitig, ein Zeitbudget je Aufruf und bei Teilausfall Snapshot-Daten mit ehrlichem Hinweis.
+- **Azure-Einrichtung:** Das Hochschul-Abonnement scheiterte an zentralen Azure Policies. Viele Regionen waren für neue Abonnements gesperrt. Statt zu raten, haben wir die Regionen über die Capabilities-Abfrage der Azure-REST-API geprüft (Entscheidung 37).
+
+**Was ich daraus mitnehme:** KI-Agenten schreiben schnell Code, aber nicht automatisch richtigen Code. Erst die unabhängige Prüfung, kleine Schritte und klare Regeln machen das Ergebnis verlässlich. Die Regeln waren: Geschäftslogik nur in T-SQL, keine Secrets im Repo, Kosten 0 €.
 
 ## Lokales Setup
 
-**Voraussetzungen:** Docker Desktop und [uv](https://docs.astral.sh/uv/) (verwaltet Python 3.12 und alle Pakete projektbezogen). Auf Macs mit Apple Silicon läuft SQL Server über die Rosetta-Emulation von Docker Desktop.
+**Voraussetzungen:** Docker Desktop, [uv](https://docs.astral.sh/uv/) (verwaltet Python 3.12 und alle Pakete projektbezogen), Node.js ab 22.12 und der *Microsoft ODBC Driver 18 for SQL Server*. Auf macOS mit Homebrew (`HOMEBREW_ACCEPT_EULA=Y` bestätigt die Lizenz von Microsoft):
 
-1. **Konfiguration anlegen:** Vorlage kopieren und in `.env` bei `MSSQL_SA_PASSWORD` und `DB_PASSWORD` dasselbe starke Passwort eintragen (mind. 8 Zeichen mit Groß- und Kleinbuchstaben, Ziffern und Sonderzeichen). Die Datei `.env` wird nicht committet.
-   ```bash
-   cp .env.example .env
-   ```
-2. **Datenbank starten:** SQL Server 2022 Developer Edition läuft in Docker, erreichbar nur unter `127.0.0.1:1433`. Der erste Start dauert etwas; warten, bis `docker compose ps` den Status `(healthy)` zeigt.
-   ```bash
-   docker compose up -d
-   docker compose ps
-   ```
-3. **Datenbank und Schemas anlegen:** Führt alle Skripte `sql/NN_*.sql` der Reihe nach aus – Schemas, Tabellen, etl-Prozeduren, die Kennzahlen-Views (`rpt`, Formeln in `docs/KENNZAHLEN.md`) und die Prüf-Views (`qa`, siehe `docs/PRUEFUNGEN.md`). `sql/90_reader_user.sql` (Lese-User für Azure) ändert lokal nichts, weil kein Passwort übergeben wird. Das Skript kann beliebig oft wiederholt werden.
-   ```bash
-   ./scripts/db-init.sh
-   ```
-4. **ODBC-Treiber installieren (einmalig):** Python verbindet sich über `pyodbc` und den *Microsoft ODBC Driver 18 for SQL Server*. Auf macOS mit Homebrew (`HOMEBREW_ACCEPT_EULA=Y` bestätigt die Lizenz von Microsoft):
-   ```bash
-   brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
-   HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
-   ```
-   Für Linux und Windows: [Installationsanleitung von Microsoft](https://learn.microsoft.com/de-de/sql/connect/odbc/download-odbc-driver-for-sql-server).
-5. **Python-Umgebung anlegen und Tests ausführen:** `uv sync` legt `.venv/` mit Python 3.12 und allen Paketen aus `uv.lock` an. Die Tests prüfen unter anderem, ob Datenbank, Schemas und Recovery-Modell stimmen. Ohne ODBC-Treiber werden die Datenbank-Tests mit einem Hinweis übersprungen.
-   ```bash
-   uv sync
-   uv run pytest
-   ```
-6. **Synthetische Testdaten erzeugen:** Schreibt die Rohdaten des fiktiven Shops (Stammdaten mit Versandpauschalen, Bestellungen, Abrechnungen, Lager, Werbung, Retouren, Buchhaltung, Plan) als CSV nach `generator/output/`, inklusive bewusst eingebauter Datenfehler (`injected_errors.json`). Fester Zufalls-Seed: Jeder Lauf erzeugt exakt dieselben Daten.
-   ```bash
-   uv run python -m generator
-   ```
-7. **Rohdaten in die Datenbank laden:** Lädt jede CSV unverändert als Text in die passende `stg`-Tabelle. Jede Tabelle wird vorher geleert, ein zweiter Lauf erzeugt also keine zusätzlichen Duplikate.
-   ```bash
-   uv run python -m loader
-   ```
-8. **Bereinigen (etl):** Die Stored Procedures typisieren die Rohdaten, entfernen Duplikate, korrigieren den Preis-Ausreißer, rechnen brutto in netto um und schreiben das Ergebnis nach `dim`/`core`. Jeder Schritt steht im Protokoll `etl.load_log`.
-   ```bash
-   docker compose exec -T sqlserver sh -c 'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -d DatenCockpit -Q "EXEC etl.usp_run_all"'
-   ```
-9. **Snapshot für das Dashboard exportieren:** Schreibt jede `rpt`- und `qa`-View als JSON-Datei nach `frontend/public/data/` (plus `meta.json` mit Datenstand). Das Dashboard liest standardmäßig diesen Snapshot; der Ordner wird mit committet. Format: Abschnitt „Datenvertrag“ in `docs/DATENMODELL.md`.
-   ```bash
-   uv run python -m loader.export_snapshot
-   ```
-   Schritte 3 und 6–9 auf einmal (Generator → Datenbankobjekte → Loader → etl → Snapshot):
-   ```bash
-   ./scripts/run-all.sh
-   ```
+```bash
+brew tap microsoft/mssql-release https://github.com/Microsoft/homebrew-mssql-release
+HOMEBREW_ACCEPT_EULA=Y brew install msodbcsql18
+```
+
+Für Linux und Windows: [Installationsanleitung von Microsoft](https://learn.microsoft.com/de-de/sql/connect/odbc/download-odbc-driver-for-sql-server). Auf Macs mit Apple Silicon läuft SQL Server über die Rosetta-Emulation von Docker Desktop.
+
+**In wenigen Befehlen zum laufenden Dashboard:**
+
+```bash
+cp .env.example .env     # in MSSQL_SA_PASSWORD und DB_PASSWORD dasselbe starke Passwort eintragen
+docker compose up -d     # SQL Server 2022 in Docker, nur unter 127.0.0.1:1433; warten, bis "docker compose ps" (healthy) zeigt
+uv sync                  # Python-Umgebung mit allen Paketen aus uv.lock
+./scripts/run-all.sh     # Daten erzeugen → Datenbank anlegen → laden → bereinigen → Snapshot exportieren
+uv run pytest            # Tests (brauchen die laufende Datenbank)
+cd frontend && npm ci && npm run dev   # Dashboard unter http://localhost:5173
+```
+
+`.env` wird nicht committet. Das Passwort braucht mindestens 8 Zeichen mit Groß- und Kleinbuchstaben, Ziffern und Sonderzeichen.
+
+**Was `run-all.sh` der Reihe nach tut** (jeder Schritt lässt sich einzeln starten und beliebig oft wiederholen):
+
+| Schritt | Befehl | Was passiert |
+|---|---|---|
+| 1. Daten erzeugen | `uv run python -m generator` | Rohdaten des fiktiven Shops als CSV nach `generator/output/`, mit bewusst eingebauten Datenfehlern (`injected_errors.json`). Fester Seed: jeder Lauf erzeugt dieselben Daten. |
+| 2. Datenbank anlegen | `./scripts/db-init.sh` | Führt `sql/NN_*.sql` aus: Schemas, Tabellen, etl-Prozeduren, Views. `sql/90_reader_user.sql` (Lese-User für Azure) ändert lokal nichts. |
+| 3. Laden | `uv run python -m loader` | Jede CSV unverändert als Text in ihre `stg`-Tabelle; die Tabelle wird vorher geleert. |
+| 4. Bereinigen | `EXEC etl.usp_run_all` (über `run-all.sh`) | Typisieren, Duplikate entfernen, Preis-Ausreißer korrigieren, brutto in netto umrechnen, nach `dim`/`core` schreiben; Protokoll in `etl.load_log`. |
+| 5. Snapshot | `uv run python -m loader.export_snapshot` | Jede `rpt`- und `qa`-View als JSON nach `frontend/public/data/` (plus `meta.json`); wird mit committet. Format: „Datenvertrag“ in `docs/DATENMODELL.md`. |
 
 **API (lesend, für „Live laden“):** liegt in `api/` (Azure Functions, Python) und liefert je View dasselbe JSON wie der Snapshot (`GET /api/views/rpt.v_kpi_month`, `GET /api/health`). Getestet wird sie lokal ohne Azure-Werkzeuge mit `uv run pytest tests/test_api.py`. Details: `api/README.md`.
 
-**Deployment nach Azure:** Static Web App (Dashboard + API) und Azure SQL Database im Free Offer, Kosten 0 €. Ablauf, Sicherheit und Kosten: `docs/DEPLOY.md`. Die Datenbank befüllt `./scripts/deploy-azure-db.sh` (Ziel aus `.env.azure`, Vorlage `.env.azure.example`), Frontend und API deployt `.github/workflows/deploy.yml` bei jedem Push auf `main`.
+**Deployment nach Azure:** Ablauf, Sicherheit und Kosten in `docs/DEPLOY.md`. Die Datenbank befüllt `./scripts/deploy-azure-db.sh` (Ziel aus `.env.azure`, Vorlage `.env.azure.example`), Frontend und API deployt `.github/workflows/deploy.yml` bei jedem Push auf `main`.
 
 **Tests in GitHub Actions:** Der Workflow baut das Frontend und führt die Frontend-Tests (`vitest`) aus. Die Python-Tests (Loader, etl, Kennzahlen, Prüfungen, API) brauchen den lokalen SQL Server und laufen deshalb **nicht** in GitHub Actions, sondern nur lokal mit `uv run pytest`.
 
-**Datenbank stoppen:** `./scripts/db-stop.sh` statt `docker compose stop`. Das Skript fährt SQL Server per T-SQL-Befehl `SHUTDOWN` sauber herunter; `docker compose stop` würde SQL Server in diesem Container hart beenden, und beim nächsten Start müsste die Datenbank erst wiederhergestellt werden.
-
-Komplett zurücksetzen, inklusive aller Daten: `docker compose down -v`.
+**Datenbank stoppen:** `./scripts/db-stop.sh` statt `docker compose stop`. Das Skript fährt SQL Server sauber herunter (`SHUTDOWN`); `docker compose stop` würde ihn hart beenden, und beim nächsten Start müsste die Datenbank erst wiederhergestellt werden. Komplett zurücksetzen, inklusive aller Daten: `docker compose down -v`.

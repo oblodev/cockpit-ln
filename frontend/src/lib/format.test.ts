@@ -30,6 +30,10 @@ describe('formatEuro', () => {
   it('nutzt das typografische Minus (U+2212) für negative Beträge', () => {
     expect(formatEuro(-1234.5, 2)).toBe('−1.234,50\u00a0€');
   });
+
+  it('zeigt kein Minus für gerundete negative Winzigbeträge (kein „−0 €“)', () => {
+    expect(formatEuro(-0.2)).toBe('0\u00a0€');
+  });
 });
 
 describe('formatPercent', () => {
@@ -55,6 +59,10 @@ describe('formatPercentSigned', () => {
     expect(formatPercentSigned(-0.068)).toBe('−6,8 %');
   });
 
+  it('zeigt kein „−0,0 %“ für gerundete negative Winzigwerte', () => {
+    expect(formatPercentSigned(-0.0004)).toBe('0,0 %');
+  });
+
   it('zeigt einen Gedankenstrich für fehlende Werte', () => {
     expect(formatPercentSigned(null)).toBe('–');
   });
@@ -68,6 +76,10 @@ describe('formatPpChange', () => {
   it('formatiert negative Änderungen mit typografischem Minus', () => {
     expect(formatPpChange(-0.005)).toBe('−0,5 Pp.');
   });
+
+  it('zeigt kein „−0,0 Pp.“ für gerundete negative Winzigwerte', () => {
+    expect(formatPpChange(-0.0001)).toBe('0,0 Pp.');
+  });
 });
 
 describe('formatNumber', () => {
@@ -78,6 +90,10 @@ describe('formatNumber', () => {
 
   it('nutzt das typografische Minus (U+2212) für negative Zahlen', () => {
     expect(formatNumber(-12.3, 1)).toBe('−12,3');
+  });
+
+  it('zeigt kein Minus für gerundete negative Winzigwerte (kein „−0“)', () => {
+    expect(formatNumber(-0.4)).toBe('0');
   });
 });
 

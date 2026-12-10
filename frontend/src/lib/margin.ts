@@ -163,10 +163,10 @@ export function marginTableRows(rows: MarginRowBase[]): MarginTableRow[] {
 
 /** ad_data_until, wenn mindestens eine gefilterte Zeile unvollständige Werbedaten hat. */
 export function incompleteAdData(
-  rows: (MarginRowBase & { ad_data_complete?: boolean | null; ad_data_until?: string | null })[],
+  rows: (MarginRowBase & { ad_data_complete?: boolean | number | null; ad_data_until?: string | null })[],
 ): string | null {
   for (const row of rows) {
-    if (row.ad_data_complete === false) return row.ad_data_until ?? null;
+    if (asFlag(row.ad_data_complete) === false) return row.ad_data_until ?? null;
   }
   return null;
 }

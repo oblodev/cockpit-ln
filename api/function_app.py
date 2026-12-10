@@ -71,11 +71,19 @@ def _limit_next_query(conn, started: float) -> None:
     conn.timeout = int(remaining)  # rounded down: stays within the budget; 0 would mean "no limit"
 
 
-def _get_catalog(conn, started: float) -> dict[str, int]:
-    global _catalog, _catalog_loaded_at
+def _cached_catalog() -> dict[str, int] | None:
+    """The cached whitelist if it is still valid (younger than CATALOG_TTL_SECONDS), else None."""
     with _catalog_lock:
         if _catalog is not None and _clock() - _catalog_loaded_at < CATALOG_TTL_SECONDS:
             return _catalog
+    return None
+
+
+def _get_catalog(conn, started: float) -> dict[str, int]:
+    global _catalog, _catalog_loaded_at
+    cached = _cached_catalog()
+    if cached is not None:
+        return cached
     _limit_next_query(conn, started)
     catalog = view_catalog(conn)
     with _catalog_lock:
@@ -125,6 +133,11 @@ def view(req: func.HttpRequest) -> func.HttpResponse:
     name = req.route_params.get("name", "")
     if not VIEW_NAME.match(name):
         return _error(404, "unknown_view", f"Unbekannte View: {name[:140]}")
+    # Known to be missing from a valid cached whitelist: answer without connecting,
+    # so a request for a view that does not exist never wakes a paused database.
+    cached = _cached_catalog()
+    if cached is not None and name not in cached:
+        return _error(404, "unknown_view", f"Unbekannte View: {name}")
 
     try:
         # read only, no open transaction

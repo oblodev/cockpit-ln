@@ -91,3 +91,22 @@ export function liveNotice(failedViews: readonly string[]): string | null {
     'Erneut „Live laden“ versuchen – die Datenbank wacht womöglich gerade auf.'
   );
 }
+
+/** Sichtbarer Datenstand des Dashboards (Quelle der angezeigten Zeilen). */
+export type VisibleSource = 'snapshot' | 'live' | 'mixed';
+
+/**
+ * Meldung, wenn "Live laden" komplett scheitert. Sie muss zum sichtbaren
+ * Stand passen: Nach einem reinen Snapshot bleibt der Snapshot sichtbar,
+ * nach einem Live- oder gemischten Stand bleibt dieser bisherige Stand
+ * (nicht der Snapshot) stehen.
+ */
+export function totalFailureMessage(source: VisibleSource, reason: string): string {
+  const prefix = `Live laden ist fehlgeschlagen (${reason}). `;
+  if (source === 'snapshot') {
+    return `${prefix}Lokal läuft die API meist nicht – der Snapshot bleibt sichtbar.`;
+  }
+  const stand =
+    source === 'live' ? 'der bisherige Live-Stand' : 'der bisherige gemischte Stand';
+  return `${prefix}Es gibt keine neuen Daten – ${stand} bleibt sichtbar.`;
+}

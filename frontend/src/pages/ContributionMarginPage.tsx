@@ -26,12 +26,7 @@ import {
   type MarginRowBase,
   type WaterfallStep,
 } from '../lib/margin';
-
-const MARKETPLACES: { code: string; label: string }[] = [
-  { code: 'AMAZON', label: 'Amazon' },
-  { code: 'OTTO', label: 'Otto' },
-  { code: 'BOL', label: 'bol.com' },
-];
+import { MARKETPLACES, marketplaceLabel } from '../lib/marketplaces';
 
 export function ContributionMarginPage() {
   const { rows, selectedMonth, loading, loadError } = useDashboardData();
@@ -117,7 +112,7 @@ export function ContributionMarginPage() {
         <div className="hint-box" role="status">
           Werbedaten unvollständig: sie reichen nur bis {formatDate(adDataUntil)}.
           Werbekosten und Deckungsbeitrag der gefilterten Zeilen sind entsprechend
-          zu niedrig bzw. zu hoch (siehe docs/KENNZAHLEN.md).
+          zu niedrig bzw. zu hoch.
         </div>
       )}
 
@@ -201,10 +196,6 @@ export function ContributionMarginPage() {
       </section>
     </>
   );
-}
-
-function marketplaceLabel(code: string): string {
-  return MARKETPLACES.find((mp) => mp.code === code)?.label ?? code;
 }
 
 function WaterfallChart({ steps }: { steps: WaterfallStep[] }) {

@@ -5,7 +5,7 @@
 import { useMemo, useState } from 'react';
 import { useDashboardData } from '../data/DashboardDataProvider';
 import type { JsonRow } from '../data/types';
-import { formatDate, formatDateTime, formatNumber } from '../lib/format';
+import { formatDate, formatDateTimeVienna, formatNumber } from '../lib/format';
 import {
   checksSorted,
   columnLabel,
@@ -62,7 +62,7 @@ export function QualityPage() {
     <>
       <p className="formula-line">
         {checks.length} Prüfungen aus qa.* · Snapshot vom{' '}
-        {meta ? formatDateTime(meta.generated_at) : '–'} · Datenstand{' '}
+        {meta ? formatDateTimeVienna(meta.generated_at) : '–'} · Datenstand{' '}
         {meta ? formatDate(meta.data_as_of) : '–'}
       </p>
 

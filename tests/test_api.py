@@ -204,6 +204,28 @@ def test_whitelist_is_cached_so_a_warm_call_needs_one_query(counting, snapshot):
     assert counting["queries"] == 0  # unknown name: answered from the cached list
 
 
+def test_unknown_view_with_valid_cache_is_404_without_connecting(monkeypatch, counting, snapshot):
+    # a valid cached whitelist answers an unknown name without connecting: a paused
+    # database is not woken up by a request for a view that does not exist
+    assert call(counting, "rpt.v_kpi_month").status_code == 200  # fills the cache
+    connects = []
+    monkeypatch.setattr(function_app, "get_connection", lambda **kw: connects.append(kw) or 1 / 0)
+    resp = get("views/rpt.v_gibtsnicht", name="rpt.v_gibtsnicht")
+    assert resp.status_code == 404 and body(resp)["error"] == "unknown_view"
+    assert connects == []
+
+
+def test_unknown_view_without_valid_cache_still_connects(monkeypatch, counting, snapshot):
+    # no or an expired cache: as before, the name is checked against the database
+    now = [1000.0]
+    monkeypatch.setattr(function_app, "_clock", lambda: now[0])
+    assert call(counting, "rpt.v_gibtsnicht").status_code == 404
+    assert counting["queries"] == 1  # whitelist read from the database
+    now[0] += function_app.CATALOG_TTL_SECONDS + 1
+    assert call(counting, "rpt.v_gibtsnicht").status_code == 404
+    assert counting["queries"] == 1  # expired: read again
+
+
 def test_whitelist_is_read_again_after_ttl(monkeypatch, counting, snapshot):
     now = [1000.0]
     monkeypatch.setattr(function_app, "_clock", lambda: now[0])

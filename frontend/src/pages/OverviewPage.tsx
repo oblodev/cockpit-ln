@@ -66,7 +66,7 @@ export function OverviewPage() {
     return (
       <div className="card placeholder-card">
         Keine Daten im Snapshot gefunden. Bitte den Snapshot-Export ausführen
-        (uv run python -m loader.export_snapshot) – siehe frontend/README.md.
+        (uv run python -m loader.export_snapshot).
       </div>
     );
   }
@@ -152,7 +152,7 @@ export function OverviewPage() {
             kpi?.tacos != null ? (
               <>
                 TACoS {formatPercent(kpi.tacos)}
-                {kpi.ad_data_complete === false ? '*' : ''}
+                {asFlag(kpi.ad_data_complete) === false ? '*' : ''}
               </>
             ) : tacos.length > 0 ? (
               <>
@@ -207,11 +207,11 @@ export function OverviewPage() {
         />
       </section>
 
-      {kpi?.ad_data_complete === false && (
+      {asFlag(kpi?.ad_data_complete) === false && (
         <div className="hint-box" role="status">
-          Werbedaten unvollständig: sie reichen nur bis {formatDate(kpi.ad_data_until)}.
+          Werbedaten unvollständig: sie reichen nur bis {formatDate(kpi?.ad_data_until)}.
           Werbekosten und TACoS (*) dieses Monats sind zu niedrig, der Deckungsbeitrag
-          entsprechend zu hoch. Es wird nichts hochgerechnet (siehe docs/KENNZAHLEN.md).
+          entsprechend zu hoch. Es wird nichts hochgerechnet.
         </div>
       )}
 
