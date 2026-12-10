@@ -87,14 +87,15 @@ export function App() {
 /**
  * Hinweis, während "Live laden" länger dauert (Azure SQL wacht aus der
  * Pause auf) – erscheint erst nach ~2 s und verschwindet mit dem Ende.
- * aria-live="polite", damit Screenreader den Hinweis ansagen, ohne zu unterbrechen.
+ * Der aria-live-Bereich bleibt immer im DOM (barrierefrei), nur der Text
+ * ändert sich; ohne Text ist er visuell versteckt (sr-only), damit er in
+ * .main (Flex-Spalte mit gap) keinen zusätzlichen Abstand erzeugt.
  */
 function LiveLoadingBox() {
   const { livePendingText } = useDashboardData();
-  if (!livePendingText) return null;
   return (
-    <div className="hint-box" role="status" aria-live="polite">
-      {livePendingText}
+    <div className={livePendingText ? 'hint-box' : 'sr-only'} role="status" aria-live="polite">
+      {livePendingText ?? ''}
     </div>
   );
 }

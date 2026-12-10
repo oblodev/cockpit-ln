@@ -82,37 +82,42 @@ describe('liveNotice', () => {
 });
 
 describe('totalFailureMessage', () => {
-  it('sagt nach einem reinen Snapshot, dass der Snapshot sichtbar bleibt', () => {
+  it('sagt nach einem reinen Snapshot, dass der Snapshot bleibt, und bittet um einen erneuten Versuch', () => {
     expect(totalFailureMessage('snapshot', 'HTTP 503')).toBe(
       'Live laden ist fehlgeschlagen (HTTP 503). ' +
-        'Lokal läuft die API meist nicht – der Snapshot bleibt sichtbar.',
+        'Der Snapshot bleibt sichtbar. ' +
+        'Erneut „Live laden“ versuchen – die Datenbank wacht womöglich gerade auf.',
     );
   });
 
-  it('sagt nach einem Live-Stand, dass der bisherige Stand sichtbar bleibt', () => {
+  it('sagt nach einem Live-Stand, dass der bisherige Stand bleibt, und bittet um einen erneuten Versuch', () => {
     expect(totalFailureMessage('live', 'HTTP 503')).toBe(
       'Live laden ist fehlgeschlagen (HTTP 503). ' +
-        'Es gibt keine neuen Daten – der bisherige Live-Stand bleibt sichtbar.',
+        'Es gibt keine neuen Daten – der bisherige Live-Stand bleibt sichtbar. ' +
+        'Erneut „Live laden“ versuchen – die Datenbank wacht womöglich gerade auf.',
     );
   });
 
-  it('sagt nach einem gemischten Stand, dass genau dieser sichtbar bleibt', () => {
+  it('sagt nach einem gemischten Stand, dass genau dieser bleibt, und bittet um einen erneuten Versuch', () => {
     expect(totalFailureMessage('mixed', 'HTTP 503')).toBe(
       'Live laden ist fehlgeschlagen (HTTP 503). ' +
-        'Es gibt keine neuen Daten – der bisherige gemischte Stand bleibt sichtbar.',
+        'Es gibt keine neuen Daten – der bisherige gemischte Stand bleibt sichtbar. ' +
+        'Erneut „Live laden“ versuchen – die Datenbank wacht womöglich gerade auf.',
     );
   });
 });
 
 describe('livePendingText', () => {
-  it('nennt den Aufwach-Hinweis und den Fortschritt der Views', () => {
+  it('nennt den Aufwach-Hinweis und den Fortschritt der Abfragen ("abgefragt", nicht "geladen")', () => {
     expect(livePendingText(8, 20)).toBe(
-      'Datenbank startet – kann bis zu 30 s dauern … · 8 von 20 Views geladen',
+      'Datenbank startet – meist 5–15 s, selten bis etwa eine Minute … · 8 von 20 Views abgefragt',
     );
   });
 
   it('zeigt den Hinweis auch ohne Fortschritt (total = 0)', () => {
-    expect(livePendingText(0, 0)).toBe('Datenbank startet – kann bis zu 30 s dauern …');
+    expect(livePendingText(0, 0)).toBe(
+      'Datenbank startet – meist 5–15 s, selten bis etwa eine Minute …',
+    );
   });
 
   it('löscht nach ~2 s (LIVE_SLOW_HINT_MS) aus, damit schnelles Laden keinen Hinweis zeigt', () => {

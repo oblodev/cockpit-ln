@@ -19,7 +19,7 @@ Kurzfassung der Ergebnisse für Nicht-Techniker: [`docs/MANAGEMENT-SUMMARY.md`](
 **https://delightful-pebble-016fbb90f.3.azurestaticapps.net**
 
 - **Standard: Snapshot.** Das Dashboard öffnet sofort mit einem Snapshot der Datenbank (JSON-Dateien, mit dem Code ausgeliefert). Oben auf jeder Seite steht „Snapshot vom …“.
-- **„Live laden“** holt dieselben Zahlen direkt aus der Azure SQL Database. Die Datenbank läuft im kostenlosen Free Offer und pausiert, wenn sie nicht gebraucht wird. Beim ersten Klick kann das Aufwachen bis etwa eine Minute dauern. So lange und bei jedem Fehler bleibt der Snapshot sichtbar, mit einem Hinweis. Kommen nur einzelne Views nicht live, zeigt das Dashboard für diese den Snapshot und kennzeichnet die Quelle als „Gemischt“.
+- **„Live laden“** holt dieselben Zahlen direkt aus der Azure SQL Database. Die Datenbank läuft im kostenlosen Free Offer und pausiert, wenn sie nicht gebraucht wird. Beim ersten Klick muss sie aufwachen: meist 5–15 s, selten bis etwa eine Minute. Währenddessen zeigt das Dashboard „Datenbank startet …“ mit Fortschritt; dauert es zu lange oder geht etwas schief, bleibt der Snapshot sichtbar, mit der Bitte, es erneut zu versuchen. Kommen nur einzelne Views nicht live, zeigt das Dashboard für diese den Snapshot und kennzeichnet die Quelle als „Gemischt“.
 
 ## Welche Frage beantwortet jede Seite?
 

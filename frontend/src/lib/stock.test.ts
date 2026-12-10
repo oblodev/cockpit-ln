@@ -26,15 +26,16 @@ function stockRow(overrides: Partial<StockCoverageRow> = {}): StockCoverageRow {
 }
 
 describe('countStockStatus', () => {
-  it('zählt kritisch + warnung als Engpass und überbestand separat', () => {
+  it('zählt kritisch, warnung und überbestand getrennt (Status der View)', () => {
     const rows = [
       stockRow({ sku: 'A', status: 'kritisch' }),
       stockRow({ sku: 'B', status: 'warnung' }),
+      stockRow({ sku: 'B2', status: 'warnung' }),
       stockRow({ sku: 'C', status: 'überbestand' }),
       stockRow({ sku: 'D', status: 'überbestand' }),
       stockRow({ sku: 'E', status: 'ok' }),
     ];
-    expect(countStockStatus(rows)).toEqual({ bottleneck: 2, overstock: 2 });
+    expect(countStockStatus(rows)).toEqual({ kritisch: 1, warnung: 2, overstock: 2 });
   });
 });
 

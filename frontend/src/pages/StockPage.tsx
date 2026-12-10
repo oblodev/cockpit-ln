@@ -55,11 +55,17 @@ export function StockPage() {
         {formatDate(stock[0]?.as_of_date)}
       </p>
 
-      <section aria-label="Lagerkennzahlen" className="kpi-tiles kpi-tiles-three">
+      <section aria-label="Lagerkennzahlen" className="kpi-tiles">
         <div className="card kpi-tile">
-          <div className="kpi-label">Engpass droht (kritisch + Warnung)</div>
+          <div className="kpi-label">Engpass nicht mehr vermeidbar (kritisch)</div>
           <div className="kpi-value text-bad">
-            {counts.bottleneck} {counts.bottleneck === 1 ? 'SKU' : 'SKUs'}
+            {counts.kritisch} {counts.kritisch === 1 ? 'SKU' : 'SKUs'}
+          </div>
+        </div>
+        <div className="card kpi-tile">
+          <div className="kpi-label">Engpass droht (Warnung)</div>
+          <div className="kpi-value text-warn">
+            {counts.warnung} {counts.warnung === 1 ? 'SKU' : 'SKUs'}
           </div>
         </div>
         <div className="card kpi-tile">
@@ -129,6 +135,12 @@ export function StockPage() {
             </tbody>
           </table>
         </div>
+        <p className="section-note">
+          kritisch = Reichweite kürzer als Lieferzeit: auch eine sofortige Bestellung kommt
+          zu spät, Expresslieferung prüfen · Warnung = Reichweite unter 30 Tagen, aber nicht
+          kürzer als die Lieferzeit · überbestand = Reichweite über 180 Tagen; ohne Absatz in
+          den letzten 30 Tagen ebenfalls überbestand, wenn noch Bestand da ist (sonst unbekannt)
+        </p>
       </section>
     </>
   );
@@ -187,7 +199,16 @@ function CoverageChart({ rows }: { rows: ReturnType<typeof chartStockRows> }) {
             silent: true,
             symbol: 'none',
             lineStyle: { type: 'dashed', color: '#A39A8F' },
-            label: { color: '#6B645C', fontSize: 11, position: 'insideEndTop' },
+            label: {
+              color: '#6B645C',
+              fontSize: 11,
+              position: 'insideEndTop',
+              // Hintergrund-Chip in Kartenfarbe: auf schmalen Screens (390 px)
+              // überlappen die Beschriftungen sonst Balken und Werte.
+              backgroundColor: 'rgba(255, 255, 255, 0.9)',
+              padding: [2, 4],
+              borderRadius: 2,
+            },
             data: [{ xAxis: 30 }, { xAxis: 180 }],
           },
         },

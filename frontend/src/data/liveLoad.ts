@@ -17,11 +17,13 @@ export const LIVE_SLOW_HINT_MS = 2000;
 
 /**
  * Hinweis während eines langen Live-Ladens (Azure SQL wacht aus der Pause auf):
- * "Datenbank startet – kann bis zu 30 s dauern …" plus optionaler Fortschritt.
+ * "Datenbank startet – meist 5–15 s, selten bis etwa eine Minute …" plus
+ * Fortschritt. "Abgefragt" statt "geladen", weil auch fehlgeschlagene
+ * Abfragen mitzählen.
  */
 export function livePendingText(loaded: number, total: number): string {
-  const progress = total > 0 ? ` · ${loaded} von ${total} Views geladen` : '';
-  return `Datenbank startet – kann bis zu 30 s dauern …${progress}`;
+  const progress = total > 0 ? ` · ${loaded} von ${total} Views abgefragt` : '';
+  return `Datenbank startet – meist 5–15 s, selten bis etwa eine Minute …${progress}`;
 }
 
 /** Wie Promise.allSettled, aber höchstens `limit` Aufgaben gleichzeitig; Reihenfolge wie `items`. */
@@ -115,14 +117,17 @@ export type VisibleSource = 'snapshot' | 'live' | 'mixed';
  * Meldung, wenn "Live laden" komplett scheitert. Sie muss zum sichtbaren
  * Stand passen: Nach einem reinen Snapshot bleibt der Snapshot sichtbar,
  * nach einem Live- oder gemischten Stand bleibt dieser bisherige Stand
- * (nicht der Snapshot) stehen.
+ * (nicht der Snapshot) stehen. In beiden Fällen bitten wir um einen erneuten
+ * Versuch – gibt die API nach ~35 s mit 503 auf, ist die Datenbank beim
+ * ersten Versuch womöglich gerade erst aufgewacht.
  */
 export function totalFailureMessage(source: VisibleSource, reason: string): string {
   const prefix = `Live laden ist fehlgeschlagen (${reason}). `;
+  const retry = 'Erneut „Live laden“ versuchen – die Datenbank wacht womöglich gerade auf.';
   if (source === 'snapshot') {
-    return `${prefix}Lokal läuft die API meist nicht – der Snapshot bleibt sichtbar.`;
+    return `${prefix}Der Snapshot bleibt sichtbar. ${retry}`;
   }
   const stand =
     source === 'live' ? 'der bisherige Live-Stand' : 'der bisherige gemischte Stand';
-  return `${prefix}Es gibt keine neuen Daten – ${stand} bleibt sichtbar.`;
+  return `${prefix}Es gibt keine neuen Daten – ${stand} bleibt sichtbar. ${retry}`;
 }

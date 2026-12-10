@@ -17,20 +17,24 @@ const STATUS_ORDER: Record<string, number> = {
 };
 
 export interface StockCounts {
-  /** kritisch + warnung: Engpass droht. */
-  bottleneck: number;
+  /** kritisch: Reichweite < Lieferzeit – Engpass nicht mehr vermeidbar. */
+  kritisch: number;
+  /** warnung: Reichweite < 30 Tage – Engpass droht. */
+  warnung: number;
   overstock: number;
 }
 
-/** Zähler für die Kacheln (reines Zählen gefilterter Zeilen). */
+/** Zähler für die Kacheln (reines Zählen der Status-Spalte der View). */
 export function countStockStatus(rows: StockCoverageRow[]): StockCounts {
-  let bottleneck = 0;
+  let kritisch = 0;
+  let warnung = 0;
   let overstock = 0;
   for (const row of rows) {
-    if (row.status === 'kritisch' || row.status === 'warnung') bottleneck += 1;
+    if (row.status === 'kritisch') kritisch += 1;
+    if (row.status === 'warnung') warnung += 1;
     if (row.status === 'überbestand') overstock += 1;
   }
-  return { bottleneck, overstock };
+  return { kritisch, warnung, overstock };
 }
 
 /** Tabellenreihenfolge: kritisch zuerst, dann Rest nach Status und Reichweite. */
