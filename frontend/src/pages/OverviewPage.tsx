@@ -79,7 +79,7 @@ export function OverviewPage() {
             <div className="recommendation-area area-other">Empfehlungen</div>
             <div className="recommendation-title">Empfehlungen folgen</div>
             <p className="recommendation-text">
-              {source === 'live'
+              {source !== 'snapshot'
                 ? 'Die API liefert für rpt.v_recommendations (noch) keine Zeilen. Sobald sie Daten liefert, erscheinen hier die drei Empfehlungen zu Deckungsbeitrag, Lager und Werbung.'
                 : 'Die View rpt.v_recommendations ist im Snapshot (noch) nicht enthalten. Sobald der Snapshot-Export sie liefert, erscheinen hier die drei Empfehlungen zu Deckungsbeitrag, Lager und Werbung.'}
             </p>

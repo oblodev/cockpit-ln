@@ -1,6 +1,9 @@
 // Zentrale Datenhaltung des Dashboards: lädt beim Start den Snapshot
-// (meta.json + Views) und auf Klick "Live laden" dieselben Views von der API.
-// Schlägt Live fehl, bleibt der Snapshot sichtbar und es erscheint eine Meldung.
+// (meta.json + Views) und auf Klick "Live laden" dieselben Views von der API
+// (höchstens LIVE_CONCURRENCY gleichzeitig). Scheitert Live ganz, bleibt der
+// Snapshot sichtbar und es erscheint eine Meldung; scheitern nur einzelne Views,
+// behalten diese ihre Snapshot-Zeilen, die Quelle heißt "gemischt" und ein
+// Hinweis nennt die Views.
 
 import {
   createContext,
@@ -12,6 +15,7 @@ import {
   type ReactNode,
 } from 'react';
 import { DataError, loadLiveView, loadSnapshotMeta, loadSnapshotView } from './client';
+import { LIVE_CONCURRENCY, liveNotice as buildLiveNotice, mergeLiveResults, settleWithLimit } from './liveLoad';
 import type {
   AdEfficiencyRow,
   AdTacosRow,
@@ -91,7 +95,8 @@ interface ViewRowMap {
 
 export type ViewRows = { [K in ViewName]: ViewRowMap[K][] | null };
 
-export type DataSource = 'snapshot' | 'live';
+/** 'mixed': live geladen, einzelne Views zeigen aber weiter den Snapshot. */
+export type DataSource = 'snapshot' | 'live' | 'mixed';
 
 export interface DashboardData {
   meta: SnapshotMeta | null;
@@ -104,6 +109,8 @@ export interface DashboardData {
   loadError: string | null;
   /** Letzter Fehlschlag von "Live laden" – der Snapshot bleibt sichtbar. */
   liveError: string | null;
+  /** Hinweis, wenn nur ein Teil der Views live kam (Quelle 'mixed'). */
+  liveNotice: string | null;
   liveLoading: boolean;
   loadLive: () => void;
   /** Verfügbare Monate (month_start), aufsteigend sortiert. */
@@ -166,11 +173,13 @@ async function loadViewSet(
 export function DashboardDataProvider({ children }: { children: ReactNode }) {
   const [meta, setMeta] = useState<SnapshotMeta | null>(null);
   const [rows, setRows] = useState<ViewRows>(emptyRows);
+  const [snapshotRows, setSnapshotRows] = useState<ViewRows>(emptyRows);
   const [source, setSource] = useState<DataSource>('snapshot');
   const [generatedAt, setGeneratedAt] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [liveNotice, setLiveNotice] = useState<string | null>(null);
   const [liveLoading, setLiveLoading] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
 
@@ -186,6 +195,7 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         setMeta(metaResponse);
         setRows(viewSet.rows);
+        setSnapshotRows(viewSet.rows);
         setGeneratedAt(metaResponse.generated_at);
         setSource('snapshot');
       } catch (error) {
@@ -210,11 +220,17 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
   const loadLive = useCallback(async () => {
     setLiveLoading(true);
     setLiveError(null);
+    setLiveNotice(null);
     try {
-      const viewSet = await loadViewSet((view) => loadLiveView<never>(view));
-      setRows(viewSet.rows);
-      setSource('live');
-      setGeneratedAt(viewSet.generatedAt);
+      const results = await settleWithLimit(VIEW_NAMES, LIVE_CONCURRENCY, (view) =>
+        loadLiveView<unknown>(view),
+      );
+      // Gescheiterte Views fallen auf den Snapshot zurück (nicht auf einen älteren Live-Stand).
+      const merged = mergeLiveResults(snapshotRows, VIEW_NAMES, results);
+      setRows(merged.rows);
+      setSource(merged.source);
+      setGeneratedAt(merged.generatedAt);
+      setLiveNotice(buildLiveNotice(merged.failedViews));
     } catch (error) {
       const message = error instanceof DataError ? error.message : String(error);
       setLiveError(
@@ -224,7 +240,7 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
     } finally {
       setLiveLoading(false);
     }
-  }, []);
+  }, [snapshotRows]);
 
   const months = useMemo(() => {
     const kpi = rows['rpt.v_kpi_month'];
@@ -247,6 +263,7 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
       loading,
       loadError,
       liveError,
+      liveNotice,
       liveLoading,
       loadLive,
       months,
@@ -261,6 +278,7 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
       loading,
       loadError,
       liveError,
+      liveNotice,
       liveLoading,
       loadLive,
       months,

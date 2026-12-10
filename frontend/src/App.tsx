@@ -83,13 +83,22 @@ export function App() {
   );
 }
 
-/** Meldung, wenn "Live laden" fehlgeschlagen ist – der Snapshot bleibt sichtbar. */
+/** Meldung, wenn "Live laden" ganz oder teilweise fehlgeschlagen ist – der Snapshot bleibt sichtbar. */
 function LiveErrorBox() {
-  const { liveError } = useDashboardData();
-  if (!liveError) return null;
-  return (
-    <div className="hint-box hint-box-error" role="alert">
-      {liveError}
-    </div>
-  );
+  const { liveError, liveNotice } = useDashboardData();
+  if (liveError) {
+    return (
+      <div className="hint-box hint-box-error" role="alert">
+        {liveError}
+      </div>
+    );
+  }
+  if (liveNotice) {
+    return (
+      <div className="hint-box" role="status">
+        {liveNotice}
+      </div>
+    );
+  }
+  return null;
 }

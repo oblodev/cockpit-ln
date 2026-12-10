@@ -20,12 +20,14 @@ from __future__ import annotations
 import json
 import logging
 import re
+import threading
+import time
 from typing import Any
 
 import azure.functions as func
 
 from cockpit_db import DatabaseConfigError, DatabaseConnectionError, get_connection
-from cockpit_db.views import UnknownViewError, list_views, read_view
+from cockpit_db.views import UnknownViewError, read_view, view_catalog
 
 app = func.FunctionApp(http_auth_level=func.AuthLevel.ANONYMOUS)
 
@@ -35,14 +37,57 @@ VIEW_NAME = re.compile(r"^(rpt|qa)\.[A-Za-z0-9_]{1,128}$")
 # Static Web Apps cut an API request off after 45 seconds (gateway timeout without
 # our message). A paused Azure SQL serverless database needs up to about a minute to
 # wake up, so the API gives up earlier and answers 503 with a hint instead.
-# The timeouts apply per step, so the whole call is limited by a budget:
-#   login 10 s + 3 queries (view list, column count, data) x 8 s = 34 s at most,
-# below CALL_BUDGET_SECONDS = 35, which leaves 10 s of the 45 for cold start and
-# transfer. tests/test_api.py counts the queries of a real call against this budget.
-LOGIN_TIMEOUT_SECONDS = 10
-QUERY_TIMEOUT_SECONDS = 8
-QUERIES_PER_CALL = 3
+# A whole call has a budget of 35 s (10 s of the 45 stay for cold start and transfer):
+# - login at most 10 s;
+# - every query gets the time that is left of the budget (no fixed limit per query),
+#   so a heavy view (qa.v_check_summary needs some seconds on a freshly woken
+#   database, mostly for compiling the plan) does not fail early. A query only starts
+#   if at least MIN_QUERY_SECONDS are left; otherwise 503 right away.
+# pyodbc fixes the query timeout when a cursor is created, so it is set before each one.
 CALL_BUDGET_SECONDS = 35
+LOGIN_TIMEOUT_SECONDS = 10
+MIN_QUERY_SECONDS = 2
+
+# The whitelist (rpt/qa views with their column count) is kept in the process for
+# 10 minutes: a warm call then needs only the data query. After a database error the
+# list is dropped (e.g. views changed by a redeploy) and read again on the next call.
+CATALOG_TTL_SECONDS = 600
+
+_clock = time.monotonic  # replaced in tests
+_catalog_lock = threading.Lock()
+_catalog: dict[str, int] | None = None
+_catalog_loaded_at = 0.0
+
+
+class BudgetExhausted(Exception):
+    """Less than MIN_QUERY_SECONDS of the call budget left."""
+
+
+def _limit_next_query(conn, started: float) -> None:
+    """Give the next cursor the rest of the call budget as query timeout (whole seconds)."""
+    remaining = CALL_BUDGET_SECONDS - (_clock() - started)
+    if remaining < MIN_QUERY_SECONDS:
+        raise BudgetExhausted(f"{remaining:.1f} s left")
+    conn.timeout = int(remaining)  # rounded down: stays within the budget; 0 would mean "no limit"
+
+
+def _get_catalog(conn, started: float) -> dict[str, int]:
+    global _catalog, _catalog_loaded_at
+    with _catalog_lock:
+        if _catalog is not None and _clock() - _catalog_loaded_at < CATALOG_TTL_SECONDS:
+            return _catalog
+    _limit_next_query(conn, started)
+    catalog = view_catalog(conn)
+    with _catalog_lock:
+        _catalog, _catalog_loaded_at = catalog, _clock()
+    return catalog
+
+
+def forget_catalog() -> None:
+    """Drop the cached whitelist; the next call reads it again."""
+    global _catalog
+    with _catalog_lock:
+        _catalog = None
 
 MESSAGE_UNAVAILABLE = (
     "Die Datenbank ist gerade nicht erreichbar. Sie ist vermutlich pausiert und wacht auf – "
@@ -76,6 +121,7 @@ def health(req: func.HttpRequest) -> func.HttpResponse:
 @app.route(route="views/{name}", methods=["GET"])
 def view(req: func.HttpRequest) -> func.HttpResponse:
     """One rpt/qa view in the data contract of the snapshot."""
+    started = _clock()
     name = req.route_params.get("name", "")
     if not VIEW_NAME.match(name):
         return _error(404, "unknown_view", f"Unbekannte View: {name[:140]}")
@@ -91,12 +137,19 @@ def view(req: func.HttpRequest) -> func.HttpResponse:
         return _error(503, "database_unavailable", MESSAGE_UNAVAILABLE)
 
     try:
-        conn.timeout = QUERY_TIMEOUT_SECONDS
-        content = read_view(conn, name, allowed=list_views(conn))
+        catalog = _get_catalog(conn, started)
+        if name not in catalog:
+            raise UnknownViewError(name)
+        _limit_next_query(conn, started)
+        content = read_view(conn, name, allowed=catalog, column_count=catalog[name])
     except UnknownViewError:
         return _error(404, "unknown_view", f"Unbekannte View: {name}")
+    except BudgetExhausted as exc:
+        log.warning("time budget for view %s used up (%s)", name, exc)
+        return _error(503, "database_unavailable", MESSAGE_UNAVAILABLE)
     except Exception:  # pyodbc errors and anything else: log the details, answer generically
         log.exception("reading view %s failed", name)
+        forget_catalog()
         return _error(503, "database_unavailable", MESSAGE_UNAVAILABLE)
     finally:
         conn.close()

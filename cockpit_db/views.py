@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import datetime as dt
 from decimal import Decimal
+from collections.abc import Collection
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -48,6 +49,22 @@ def list_views(conn: pyodbc.Connection) -> list[str]:
     return [f"{schema}.{name}" for schema, name in rows]
 
 
+def view_catalog(conn: pyodbc.Connection) -> dict[str, int]:
+    """The whitelist (as list_views) with the column count of each view, in one query.
+
+    The API keeps this in memory, so a call needs only the data query."""
+    placeholders = ", ".join("?" for _ in VIEW_SCHEMAS)
+    rows = conn.cursor().execute(
+        "SELECT v.TABLE_SCHEMA, v.TABLE_NAME, COUNT(*) FROM INFORMATION_SCHEMA.VIEWS AS v "
+        "JOIN INFORMATION_SCHEMA.COLUMNS AS c "
+        "  ON c.TABLE_SCHEMA = v.TABLE_SCHEMA AND c.TABLE_NAME = v.TABLE_NAME "
+        f"WHERE v.TABLE_SCHEMA IN ({placeholders}) "
+        "GROUP BY v.TABLE_SCHEMA, v.TABLE_NAME ORDER BY v.TABLE_SCHEMA, v.TABLE_NAME",
+        *VIEW_SCHEMAS,
+    ).fetchall()
+    return {f"{schema}.{name}": count for schema, name, count in rows}
+
+
 def to_json_value(value: Any) -> Any:
     """Convert one database value to its JSON type according to the data contract."""
     if value is None or isinstance(value, (bool, int, str)):
@@ -65,12 +82,13 @@ def to_json_value(value: Any) -> Any:
 
 
 def read_view(conn: pyodbc.Connection, name: str, *, generated_at: str | None = None,
-              allowed: list[str] | None = None) -> dict[str, Any]:
+              allowed: Collection[str] | None = None, column_count: int | None = None) -> dict[str, Any]:
     """Read one view completely and return it as dict of the data contract.
 
     name must be one of list_views() (or of `allowed`, if the caller already has
     the list); otherwise UnknownViewError. Rows are ordered by all columns, so the
-    same data always gives the same file.
+    same data always gives the same file. column_count (from view_catalog) saves
+    the query for the number of columns.
     """
     views = allowed if allowed is not None else list_views(conn)
     if name not in views:
@@ -79,10 +97,11 @@ def read_view(conn: pyodbc.Connection, name: str, *, generated_at: str | None = 
     quoted = f"[{schema.replace(']', ']]')}].[{view.replace(']', ']]')}]"
 
     cur = conn.cursor()
-    column_count = cur.execute(
-        "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
-        schema, view,
-    ).fetchone()[0]
+    if column_count is None:
+        column_count = cur.execute(
+            "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?",
+            schema, view,
+        ).fetchone()[0]
     order_by = ", ".join(str(i) for i in range(1, column_count + 1))
     cur.execute(f"SELECT * FROM {quoted} ORDER BY {order_by}")
     columns = [c[0] for c in cur.description]

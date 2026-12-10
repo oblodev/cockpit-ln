@@ -29,8 +29,11 @@ npm test             # Vitest-Tests (Formatierung, Datenschicht)
   View-Dateien aus `public/data/` (Erzeugung siehe `loader/export_snapshot.py`,
   Aufgabe D1). Fehlt der Snapshot, zeigt das Dashboard eine Anleitung.
 - **Live laden:** Der Button lädt dieselben Views von der API
-  (`GET /api/views/<name>`, Aufgabe D2). Schlägt das fehl (lokal läuft die API
-  nicht), bleibt der Snapshot sichtbar und es erscheint eine Meldung.
+  (`GET /api/views/<name>`, Aufgabe D2), höchstens 4 gleichzeitig
+  (`src/data/liveLoad.ts`). Schlägt das ganz fehl (lokal läuft die API nicht),
+  bleibt der Snapshot sichtbar und es erscheint eine Meldung. Scheitern nur
+  einzelne Views, zeigen diese weiter ihre Snapshot-Zeilen. Das Kennzeichen
+  heißt dann „Gemischt: Live … + Snapshot“, und ein Hinweis nennt die Views.
 
 Konfiguration über Umgebungsvariablen (z. B. in `.env.local`, gitignored):
 

@@ -28,6 +28,7 @@ export function PageHeader({
     selectedMonth,
     setSelectedMonth,
     liveLoading,
+    liveNotice,
     loadLive,
   } = useDashboardData();
 
@@ -38,9 +39,13 @@ export function PageHeader({
         <p>{question}</p>
       </div>
       <div className="header-controls">
-        <span className={source === 'live' ? 'source-chip source-chip-live' : 'source-chip'}>
-          {source === 'live' ? 'Live' : 'Snapshot'}
+        <span
+          className={source === 'snapshot' ? 'source-chip' : 'source-chip source-chip-live'}
+          title={source === 'mixed' ? liveNotice ?? undefined : undefined}
+        >
+          {source === 'live' ? 'Live' : source === 'mixed' ? 'Gemischt: Live' : 'Snapshot'}
           {generatedAt ? ` vom ${formatDateTime(generatedAt)}` : ''}
+          {source === 'mixed' ? ' + Snapshot' : ''}
         </span>
         {monthMode === 'stichtag' ? (
           <span className="source-chip" title="Diese Seite gilt immer zum Stichtag">

@@ -135,44 +135,139 @@ class CountingCursor:
 
 
 class CountingConnection:
-    """Wraps a pyodbc connection; records the query timeout that is set on it."""
+    """Wraps a pyodbc connection; records for every new cursor the query timeout it gets
+    (pyodbc fixes it at cursor creation) and the time already used by then."""
 
-    def __init__(self, conn, counter):
+    def __init__(self, conn, counter, started):
         object.__setattr__(self, "_conn", conn)
         object.__setattr__(self, "_counter", counter)
+        object.__setattr__(self, "_started", started)
 
     def cursor(self):
+        self._counter["cursors"].append((function_app._clock() - self._started, self._conn.timeout))
         return CountingCursor(self._conn.cursor(), self._counter)
 
     def __getattr__(self, attr):
         return getattr(self._conn, attr)
 
     def __setattr__(self, attr, value):
-        if attr == "timeout":
-            self._counter["query_timeout"] = value
         setattr(self._conn, attr, value)
 
 
-@pytest.mark.parametrize("name", ["rpt.v_kpi_month", "qa.v_check_summary"])
-def test_whole_call_stays_within_the_time_budget(monkeypatch, snapshot, name):
-    # Static Web Apps end an API call after 45 s. The timeouts apply per login and per
-    # query, so the worst case is login + number of queries x query timeout.
-    counter = {"queries": 0}
+@pytest.fixture(autouse=True)
+def fresh_catalog():
+    # every test starts without the cached whitelist
+    function_app.forget_catalog()
+    yield
+    function_app.forget_catalog()
+
+
+@pytest.fixture
+def counting(monkeypatch):
+    """Counts queries and records the timeouts of the next API calls."""
+    counter = {"queries": 0, "cursors": []}
     real = function_app.get_connection
 
-    def counting(**kwargs):
+    def connect(**kwargs):
         counter.update(kwargs)
-        return CountingConnection(real(**kwargs), counter)
+        return CountingConnection(real(**kwargs), counter, counter["started"])
 
-    monkeypatch.setattr(function_app, "get_connection", counting)
-    assert get(f"views/{name}", name=name).status_code == 200
+    monkeypatch.setattr(function_app, "get_connection", connect)
+    return counter
 
-    assert counter["autocommit"] is True
-    assert counter["login_timeout"] == function_app.LOGIN_TIMEOUT_SECONDS
-    assert counter["query_timeout"] == function_app.QUERY_TIMEOUT_SECONDS > 0
-    assert counter["queries"] <= function_app.QUERIES_PER_CALL
-    worst_case = counter["login_timeout"] + counter["queries"] * counter["query_timeout"]
-    assert worst_case <= function_app.CALL_BUDGET_SECONDS <= 45 - 10  # 10 s left for cold start
+
+def call(counter, name):
+    counter.update(queries=0, cursors=[], started=function_app._clock())
+    return get(f"views/{name}", name=name)
+
+
+@pytest.mark.parametrize("name", ["rpt.v_kpi_month", "qa.v_check_summary"])
+def test_whole_call_stays_within_the_time_budget(counting, snapshot, name):
+    # Static Web Apps end an API call after 45 s. Login and every query must end
+    # within the budget of 35 s, measured from the start of the call.
+    assert call(counting, name).status_code == 200
+    assert counting["autocommit"] is True
+    assert counting["login_timeout"] == function_app.LOGIN_TIMEOUT_SECONDS < function_app.CALL_BUDGET_SECONDS
+    assert counting["cursors"]
+    for used, timeout in counting["cursors"]:
+        assert timeout >= function_app.MIN_QUERY_SECONDS  # 0 would mean: no limit at all
+        assert used + timeout <= function_app.CALL_BUDGET_SECONDS
+    assert function_app.CALL_BUDGET_SECONDS <= 45 - 10  # 10 s left for cold start and transfer
+
+
+def test_whitelist_is_cached_so_a_warm_call_needs_one_query(counting, snapshot):
+    assert call(counting, "rpt.v_kpi_month").status_code == 200
+    assert counting["queries"] == 2  # whitelist with column counts + data
+    assert call(counting, "qa.v_check_summary").status_code == 200
+    assert counting["queries"] == 1  # only the data
+    assert call(counting, "rpt.v_not_there").status_code == 404
+    assert counting["queries"] == 0  # unknown name: answered from the cached list
+
+
+def test_whitelist_is_read_again_after_ttl(monkeypatch, counting, snapshot):
+    now = [1000.0]
+    monkeypatch.setattr(function_app, "_clock", lambda: now[0])
+    assert call(counting, "rpt.v_kpi_month").status_code == 200
+    now[0] += function_app.CATALOG_TTL_SECONDS + 1
+    assert call(counting, "rpt.v_kpi_month").status_code == 200
+    assert counting["queries"] == 2
+
+
+def test_slow_login_leaves_the_rest_of_the_budget_to_the_query(monkeypatch, counting, snapshot):
+    # the login used 30 s of the 35 s budget: the queries get only the 5 s that are left
+    now = [1000.0]
+    monkeypatch.setattr(function_app, "_clock", lambda: now[0])
+    real = function_app.get_connection
+
+    def slow_login(**kwargs):
+        conn = real(**kwargs)
+        now[0] += 30
+        return conn
+
+    monkeypatch.setattr(function_app, "get_connection", slow_login)
+    assert call(counting, "rpt.v_kpi_month").status_code == 200
+    assert [timeout for _, timeout in counting["cursors"]] == [5, 5]
+
+
+def test_budget_used_up_is_503_without_query(monkeypatch, counting, snapshot):
+    now = [1000.0]
+    monkeypatch.setattr(function_app, "_clock", lambda: now[0])
+    real = function_app.get_connection
+
+    def very_slow_login(**kwargs):
+        conn = real(**kwargs)
+        now[0] += function_app.CALL_BUDGET_SECONDS - function_app.MIN_QUERY_SECONDS + 0.5
+        return conn
+
+    monkeypatch.setattr(function_app, "get_connection", very_slow_login)
+    resp = call(counting, "rpt.v_kpi_month")
+    assert resp.status_code == 503 and body(resp)["error"] == "database_unavailable"
+    assert counting["queries"] == 0
+
+
+def test_heavy_view_is_not_cut_off_by_a_fixed_limit(counting, snapshot):
+    # qa.v_check_summary takes seconds on a freshly woken database; its query gets
+    # the rest of the budget instead of a short fixed limit
+    assert call(counting, "qa.v_check_summary").status_code == 200
+    data_timeout = counting["cursors"][-1][1]
+    assert data_timeout >= function_app.CALL_BUDGET_SECONDS - function_app.LOGIN_TIMEOUT_SECONDS
+
+
+def test_database_error_drops_the_cached_whitelist(monkeypatch, counting, snapshot):
+    assert call(counting, "rpt.v_kpi_month").status_code == 200
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("query failed")
+
+    monkeypatch.setattr(function_app, "read_view", broken)
+    assert call(counting, "rpt.v_kpi_month").status_code == 503
+    monkeypatch.undo()
+    counter = {"queries": 0, "cursors": []}
+    real = function_app.get_connection
+    monkeypatch.setattr(function_app, "get_connection",
+                        lambda **kw: CountingConnection(real(**kw), counter, function_app._clock()))
+    assert get("views/rpt.v_kpi_month", name="rpt.v_kpi_month").status_code == 200
+    assert counter["queries"] == 2  # whitelist read again
 
 
 def test_api_code_runs_on_python_310():

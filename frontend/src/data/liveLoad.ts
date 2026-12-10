@@ -1,0 +1,93 @@
+// "Live laden": Views mit begrenzter Parallelität von der API holen und mit dem
+// Snapshot zusammenführen. Nur Ablauf und Anzeige-Zustand, keine Kennzahlen.
+//
+// - Höchstens LIVE_CONCURRENCY Abfragen gleichzeitig: 20 auf einmal stauen sich
+//   in der Function App und in der (gerade aufwachenden) Datenbank und laufen
+//   dann in das Zeitlimit der API.
+// - Scheitert eine View, bleiben ihre Snapshot-Zeilen sichtbar; die Quelle heißt
+//   dann "gemischt" und ein Hinweis nennt die Views.
+
+import { DataError } from './client';
+import type { ViewResponse } from './types';
+
+export const LIVE_CONCURRENCY = 4;
+
+/** Wie Promise.allSettled, aber höchstens `limit` Aufgaben gleichzeitig; Reihenfolge wie `items`. */
+export async function settleWithLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  task: (item: T) => Promise<R>,
+): Promise<PromiseSettledResult<R>[]> {
+  const results: PromiseSettledResult<R>[] = new Array(items.length);
+  let next = 0;
+  async function worker(): Promise<void> {
+    while (next < items.length) {
+      const index = next++;
+      try {
+        results[index] = { status: 'fulfilled', value: await task(items[index]) };
+      } catch (reason) {
+        results[index] = { status: 'rejected', reason };
+      }
+    }
+  }
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, () => worker());
+  await Promise.all(workers);
+  return results;
+}
+
+export type MergedSource = 'live' | 'mixed';
+
+export interface LiveMerge<Rows> {
+  rows: Rows;
+  source: MergedSource;
+  /** Views, die nicht live geladen wurden (zeigen weiter den Snapshot). */
+  failedViews: string[];
+  /** generated_at der ersten live geladenen View. */
+  generatedAt: string | null;
+}
+
+function reasonText(reason: unknown): string {
+  return reason instanceof DataError || reason instanceof Error ? reason.message : String(reason);
+}
+
+/**
+ * Live-Ergebnisse über die Snapshot-Zeilen legen. Gescheiterte Views behalten
+ * ihre Snapshot-Zeilen. Ist keine einzige View live gekommen, wirft die Funktion
+ * einen DataError – dann bleibt alles beim Snapshot.
+ */
+export function mergeLiveResults<Rows extends Record<string, unknown[] | null>>(
+  snapshotRows: Rows,
+  views: readonly (keyof Rows & string)[],
+  results: PromiseSettledResult<ViewResponse<unknown>>[],
+): LiveMerge<Rows> {
+  const rows = { ...snapshotRows };
+  const failedViews: string[] = [];
+  let generatedAt: string | null = null;
+  let firstReason: unknown = null;
+
+  views.forEach((view, index) => {
+    const result = results[index];
+    if (result.status === 'fulfilled') {
+      (rows as Record<string, unknown[] | null>)[view] = result.value.rows;
+      if (generatedAt === null) generatedAt = result.value.generated_at;
+    } else {
+      failedViews.push(view);
+      if (firstReason === null) firstReason = result.reason;
+    }
+  });
+
+  if (failedViews.length === views.length) {
+    throw new DataError(`keine View live geladen – ${reasonText(firstReason)}`);
+  }
+  return { rows, source: failedViews.length > 0 ? 'mixed' : 'live', failedViews, generatedAt };
+}
+
+/** Hinweis für teilweise geladene Live-Daten, z. B. "2 Views nicht live geladen, Snapshot angezeigt: …". */
+export function liveNotice(failedViews: readonly string[]): string | null {
+  if (failedViews.length === 0) return null;
+  const count = failedViews.length === 1 ? '1 View' : `${failedViews.length} Views`;
+  return (
+    `${count} nicht live geladen, Snapshot angezeigt: ${failedViews.join(', ')}. ` +
+    'Erneut „Live laden“ versuchen – die Datenbank wacht womöglich gerade auf.'
+  );
+}

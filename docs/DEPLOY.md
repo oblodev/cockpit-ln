@@ -70,7 +70,7 @@ Die Python-Tests brauchen den lokalen SQL Server und laufen deshalb nicht in Git
 
 ## Wenn das Kontingent aufgebraucht ist oder die Datenbank schläft
 
-- **Pausiert (Normalfall):** Der erste Klick auf „Live laden“ weckt die Datenbank. Die API wartet höchstens 10 s auf die Anmeldung (und insgesamt höchstens 34 s je Aufruf) und antwortet dann mit `503` und dem Hinweis, es in etwa einer Minute erneut zu versuchen. So kommt kein Gateway-Timeout (Static Web Apps brechen nach 45 s ab). Das Dashboard zeigt weiter den Snapshot.
+- **Pausiert (Normalfall):** Der erste Klick auf „Live laden“ weckt die Datenbank. Die API wartet höchstens 10 s auf die Anmeldung (und insgesamt höchstens 35 s je Aufruf) und antwortet dann mit `503` und dem Hinweis, es in etwa einer Minute erneut zu versuchen. So kommt kein Gateway-Timeout (Static Web Apps brechen nach 45 s ab). Das Dashboard zeigt weiter den Snapshot.
 - **Kontingent aufgebraucht:** Die Datenbank bleibt bis zum Monatsanfang gesperrt. „Live laden“ meldet `503`, das Dashboard funktioniert mit dem Snapshot unverändert weiter. Es entstehen keine Kosten.
 
 ## Python-Version der API
