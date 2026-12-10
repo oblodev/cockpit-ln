@@ -32,6 +32,39 @@ Kurzfassung der Ergebnisse für Nicht-Techniker: [`docs/MANAGEMENT-SUMMARY.md`](
 | Retouren | Wo kommen Retouren her? | Retourenquote gesamt und je Marktplatz, je Produkt und Marktplatz sowie die Rückgabegründe mit Anteil. |
 | Datenqualität | Können wir den Zahlen trauen? | Sieben Prüfungen mit Ampel und Befund in einem Satz; per Klick die betroffenen Datenzeilen. |
 
+<details>
+<summary><b>Screenshots aller Seiten</b> (Snapshot, November 2026)</summary>
+
+**Überblick**
+
+![Überblick](docs/screenshots/01-ueberblick.png)
+
+**Deckungsbeitrag**
+
+![Deckungsbeitrag](docs/screenshots/02-deckungsbeitrag.png)
+
+**Lager**
+
+![Lager](docs/screenshots/03-lager.png)
+
+**Werbung**
+
+![Werbung](docs/screenshots/04-werbung.png)
+
+**Retouren**
+
+![Retouren](docs/screenshots/05-retouren.png)
+
+**Datenqualität**
+
+![Datenqualität](docs/screenshots/06-datenqualitaet.png)
+
+**Handy (390 px)**
+
+<img src="docs/screenshots/mobil-ueberblick.png" alt="Überblick auf dem Handy" width="320">
+
+</details>
+
 ## Kennzahlenlogik
 
 Alle Kennzahlen entstehen in der Datenbank (T-SQL-Views im Schema `rpt`). Umsätze sind netto, also ohne Umsatzsteuer und nach Abzug der Erstattungen für Retouren. Quoten sind Anteile am jeweiligen Umsatz bzw. an der Stückzahl.
@@ -92,9 +125,18 @@ flowchart LR
 
 Mehr dazu: [`docs/DEPLOY.md`](docs/DEPLOY.md) (Azure, Kosten, Sicherheit), [`docs/DATENMODELL.md`](docs/DATENMODELL.md) (Tabellen und Datenvertrag), [`docs/ENTSCHEIDUNGEN.md`](docs/ENTSCHEIDUNGEN.md) (Entscheidungen mit Begründung).
 
-## Figma-Mockup
+## Mockup
 
-<!-- Platzhalter: Mockup und Screenshots folgen. -->
+Vor der Umsetzung habe ich alle sechs Seiten als HTML-Entwurf gestaltet: Aufbau, Fragen je Seite, Kacheln, Diagrammtypen und Farben. Die Zahlen im Mockup sind Beispielwerte. Das fertige Dashboard folgt dem Entwurf eng. Abweichungen gibt es dort, wo die echten Daten mehr verlangten, etwa Hinweise auf unvollständige Werbe- und Retourendaten oder eine siebte Prüfung (Aktualität).
+
+| Mockup | Umsetzung |
+|---|---|
+| ![Mockup Überblick](docs/mockup/01-ueberblick.png) | ![Überblick](docs/screenshots/01-ueberblick.png) |
+| ![Mockup Deckungsbeitrag](docs/mockup/02-deckungsbeitrag.png) | ![Deckungsbeitrag](docs/screenshots/02-deckungsbeitrag.png) |
+| ![Mockup Lager](docs/mockup/03-lager.png) | ![Lager](docs/screenshots/03-lager.png) |
+| ![Mockup Werbung](docs/mockup/04-werbung.png) | ![Werbung](docs/screenshots/04-werbung.png) |
+| ![Mockup Retouren](docs/mockup/05-retouren.png) | ![Retouren](docs/screenshots/05-retouren.png) |
+| ![Mockup Datenqualität](docs/mockup/06-datenqualitaet.png) | ![Datenqualität](docs/screenshots/06-datenqualitaet.png) |
 
 ## So habe ich Claude Code eingesetzt
 
