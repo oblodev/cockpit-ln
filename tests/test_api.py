@@ -116,23 +116,63 @@ def test_database_unreachable_is_503_without_details(monkeypatch):
     assert "secret-not-in-response" not in text and "Traceback" not in text and "127.0.0.1" not in text
 
 
-def test_timeouts_stay_below_the_static_web_apps_limit(monkeypatch, snapshot):
-    # Static Web Apps end an API call after 45 s; login + one query must stay well below
-    calls = {}
+class CountingCursor:
+    """Wraps a pyodbc cursor and counts the statements sent to the database."""
+
+    def __init__(self, cursor, counter):
+        self._cursor, self._counter = cursor, counter
+
+    def execute(self, *args):
+        self._counter["queries"] += 1
+        self._cursor.execute(*args)
+        return self
+
+    def __getattr__(self, attr):
+        return getattr(self._cursor, attr)
+
+    def __iter__(self):
+        return iter(self._cursor)
+
+
+class CountingConnection:
+    """Wraps a pyodbc connection; records the query timeout that is set on it."""
+
+    def __init__(self, conn, counter):
+        object.__setattr__(self, "_conn", conn)
+        object.__setattr__(self, "_counter", counter)
+
+    def cursor(self):
+        return CountingCursor(self._conn.cursor(), self._counter)
+
+    def __getattr__(self, attr):
+        return getattr(self._conn, attr)
+
+    def __setattr__(self, attr, value):
+        if attr == "timeout":
+            self._counter["query_timeout"] = value
+        setattr(self._conn, attr, value)
+
+
+@pytest.mark.parametrize("name", ["rpt.v_kpi_month", "qa.v_check_summary"])
+def test_whole_call_stays_within_the_time_budget(monkeypatch, snapshot, name):
+    # Static Web Apps end an API call after 45 s. The timeouts apply per login and per
+    # query, so the worst case is login + number of queries x query timeout.
+    counter = {"queries": 0}
     real = function_app.get_connection
 
-    def spy(**kwargs):
-        calls.update(kwargs)
-        conn = real(**kwargs)
-        calls["conn"] = conn
-        return conn
+    def counting(**kwargs):
+        counter.update(kwargs)
+        return CountingConnection(real(**kwargs), counter)
 
-    monkeypatch.setattr(function_app, "get_connection", spy)
-    assert get("views/rpt.v_kpi_month", name="rpt.v_kpi_month").status_code == 200
-    assert calls["autocommit"] is True
-    assert 0 < calls["login_timeout"] <= 15
-    assert 0 < function_app.QUERY_TIMEOUT_SECONDS <= 20
-    assert calls["login_timeout"] + function_app.QUERY_TIMEOUT_SECONDS < 45
+    monkeypatch.setattr(function_app, "get_connection", counting)
+    assert get(f"views/{name}", name=name).status_code == 200
+
+    assert counter["autocommit"] is True
+    assert counter["login_timeout"] == function_app.LOGIN_TIMEOUT_SECONDS
+    assert counter["query_timeout"] == function_app.QUERY_TIMEOUT_SECONDS > 0
+    assert counter["queries"] <= function_app.QUERIES_PER_CALL
+    worst_case = counter["login_timeout"] + counter["queries"] * counter["query_timeout"]
+    assert worst_case <= function_app.CALL_BUDGET_SECONDS <= 45 - 10  # 10 s left for cold start
 
 
 def test_api_code_runs_on_python_310():

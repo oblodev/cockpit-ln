@@ -1,5 +1,7 @@
 """Unit tests for reading the connection settings. No database or ODBC driver needed."""
 
+from pathlib import Path
+
 import pytest
 
 from cockpit_db.connection import DatabaseConfigError, build_connection_string, load_settings
@@ -111,3 +113,38 @@ def test_resolve_driver_fails_clearly(configured, installed):
     with pytest.raises(DatabaseConnectionError, match="installiert"):
         resolve_driver(configured, installed)
 
+
+
+@pytest.mark.parametrize("host, expected", [
+    ("example-server.database.windows.net", True),
+    ("Example-Server.Database.Windows.NET.", True),
+    ("tcp:example-server.database.windows.net,1433", True),
+    ("example.privatelink.database.windows.net", True),
+    ("example.database.usgovcloudapi.net", True),
+    ("127.0.0.1", False),
+    ("localhost", False),
+    ("database.windows.net.example.com", False),
+])
+def test_is_azure_sql_host(host, expected):
+    from cockpit_db import is_azure_sql_host
+
+    assert is_azure_sql_host(host) is expected
+
+
+def test_pytest_refuses_an_azure_target(tmp_path):
+    # the hard stop in tests/conftest.py: tests empty tables and must never run against Azure
+    import os
+    import subprocess
+    import sys
+
+    probe = tmp_path / "test_probe.py"
+    probe.write_text("def test_never_runs():\n    raise AssertionError('must not run')\n", encoding="utf-8")
+    conftest = Path(__file__).with_name("conftest.py")
+    (tmp_path / "conftest.py").write_text(conftest.read_text(encoding="utf-8"), encoding="utf-8")
+    repo_root = str(Path(__file__).resolve().parent.parent)
+    env = {**os.environ, "DB_HOST": "example-server.database.windows.net", "PYTHONPATH": repo_root}
+    result = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", str(probe)],
+                            cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120)
+    assert result.returncode == 2, result.stdout + result.stderr
+    assert "zeigt auf Azure SQL" in result.stdout + result.stderr
+    assert "must not run" not in result.stdout

@@ -34,7 +34,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from cockpit_db import DatabaseConfigError, DatabaseConnectionError, DbSettings, get_connection
+from cockpit_db import DatabaseConfigError, DatabaseConnectionError, DbSettings, get_connection, is_azure_sql_host
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SQL_DIR = REPO_ROOT / "sql"
@@ -73,7 +73,7 @@ def read_azure_settings(env_file: Path) -> tuple[DbSettings, str]:
         raise DeployError(f"In {env_file.name} fehlen Werte (oder stehen noch Platzhalter): {', '.join(missing)}")
 
     host = values["AZURE_SQL_SERVER"]
-    if not host.endswith(AZURE_HOST_SUFFIX):
+    if not host.endswith(AZURE_HOST_SUFFIX) or not is_azure_sql_host(host):
         raise DeployError(f"AZURE_SQL_SERVER muss auf '{AZURE_HOST_SUFFIX}' enden, ist aber '{host}'. "
                           "Für die lokale Datenbank gilt scripts/run-all.sh.")
     port = values.get("AZURE_SQL_PORT") or "1433"

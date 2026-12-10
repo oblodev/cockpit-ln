@@ -7,6 +7,7 @@ from cockpit_db.connection import (
     SUPPORTED_DRIVERS,
     DbSettings,
     get_connection,
+    is_azure_sql_host,
     load_settings,
     resolve_driver,
 )
@@ -18,6 +19,7 @@ __all__ = [
     "SUPPORTED_DRIVERS",
     "DbSettings",
     "get_connection",
+    "is_azure_sql_host",
     "load_settings",
     "resolve_driver",
 ]

@@ -2,8 +2,10 @@
 #
 # - test:   frontend build (incl. type check) and vitest - without a database.
 #           The Python tests need the local SQL Server and do not run in CI (see README).
-# - deploy: copies cockpit_db into api/ (scripts/build-api.sh) and uploads app and API
-#           with the deployment token from the secret AZURE_STATIC_WEB_APPS_API_TOKEN.
+# - deploy: builds the frontend itself with Node 22 (the build service of Static Web
+#           Apps would pick its own Node version, Vite 7 needs >= 20.19/22.12), copies
+#           cockpit_db into api/ (scripts/build-api.sh) and uploads the finished dist/
+#           (skip_app_build) and the API with the token AZURE_STATIC_WEB_APPS_API_TOKEN.
 #
 # Without the secret (Azure not set up yet) a push to main skips the deployment with a
 # warning and stays green; a manual run (workflow_dispatch) fails instead, because
@@ -31,9 +33,9 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -69,8 +71,22 @@ jobs:
             echo "present=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: steps.token.outputs.present == 'true'
+
+      - uses: actions/setup-node@v5
+        if: steps.token.outputs.present == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Frontend bauen (Node 22)
+        if: steps.token.outputs.present == 'true'
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
 
       - name: cockpit_db in die Function App kopieren
         if: steps.token.outputs.present == 'true'
@@ -82,6 +98,9 @@ jobs:
         with:
           azure_static_web_apps_api_token: ${{ secrets.AZURE_STATIC_WEB_APPS_API_TOKEN }}
           action: upload
-          app_location: frontend
+          # already built above: upload dist/ as it is (incl. staticwebapp.config.json)
+          skip_app_build: true
+          app_location: frontend/dist
+          output_location: ""
+          # the API is still built by the deploy action (pip install for the Python runtime)
           api_location: api
-          output_location: dist

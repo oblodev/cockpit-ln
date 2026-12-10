@@ -34,10 +34,15 @@ VIEW_NAME = re.compile(r"^(rpt|qa)\.[A-Za-z0-9_]{1,128}$")
 
 # Static Web Apps cut an API request off after 45 seconds (gateway timeout without
 # our message). A paused Azure SQL serverless database needs up to about a minute to
-# wake up, so the API gives up earlier and answers 503 with a hint instead:
-# 10 s for the login plus at most 20 s per query stays well below 45 s.
+# wake up, so the API gives up earlier and answers 503 with a hint instead.
+# The timeouts apply per step, so the whole call is limited by a budget:
+#   login 10 s + 3 queries (view list, column count, data) x 8 s = 34 s at most,
+# below CALL_BUDGET_SECONDS = 35, which leaves 10 s of the 45 for cold start and
+# transfer. tests/test_api.py counts the queries of a real call against this budget.
 LOGIN_TIMEOUT_SECONDS = 10
-QUERY_TIMEOUT_SECONDS = 20
+QUERY_TIMEOUT_SECONDS = 8
+QUERIES_PER_CALL = 3
+CALL_BUDGET_SECONDS = 35
 
 MESSAGE_UNAVAILABLE = (
     "Die Datenbank ist gerade nicht erreichbar. Sie ist vermutlich pausiert und wacht auf – "

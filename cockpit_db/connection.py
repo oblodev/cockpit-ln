@@ -92,6 +92,19 @@ def load_settings(env_file: str | os.PathLike[str] | None = None) -> DbSettings:
     )
 
 
+# Host names of Azure SQL Database (public cloud and the sovereign clouds).
+AZURE_SQL_HOST_SUFFIXES = (".database.windows.net", ".database.usgovcloudapi.net", ".database.chinacloudapi.cn")
+
+
+def is_azure_sql_host(host: str) -> bool:
+    """True if host names an Azure SQL server, also in the forms tcp:name and name,port."""
+    name = host.strip().lower()
+    if name.startswith("tcp:"):
+        name = name[4:]
+    name = name.split(",", 1)[0].rstrip(".")
+    return name.endswith(AZURE_SQL_HOST_SUFFIXES)
+
+
 def resolve_driver(configured: str | None, installed: list[str]) -> str:
     """The ODBC driver to use: the configured one, else 18, else 17."""
     if configured:

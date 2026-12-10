@@ -62,7 +62,7 @@ Danach die eigene IP in der Firewall wieder entfernen.
 
 Jeder Push auf `main` startet `.github/workflows/deploy.yml`:
 1. **test:** Frontend bauen (inkl. TypeScript-Prüfung) und `vitest`, ohne Datenbank;
-2. **deploy:** `scripts/build-api.sh` kopiert `cockpit_db` nach `api/`, dann lädt `Azure/static-web-apps-deploy` App (`frontend` → `dist`) und API (`api`) hoch.
+2. **deploy:** baut das Frontend selbst mit Node 22 (`frontend/package.json` verlangt `>=22.12`, wie Vite 7). Der Build-Dienst von Static Web Apps würde sonst eine eigene Node-Version wählen. `scripts/build-api.sh` kopiert `cockpit_db` nach `api/`. Dann lädt `Azure/static-web-apps-deploy` das fertige `frontend/dist` unverändert hoch (`skip_app_build`) und baut die API (`api`) für die Python-Laufzeit.
 
 Solange das Secret `AZURE_STATIC_WEB_APPS_API_TOKEN` fehlt, wird das Deployment bei einem Push mit einer Warnung übersprungen. Ein manueller Start (`workflow_dispatch`) schlägt dann fehl.
 
@@ -70,7 +70,7 @@ Die Python-Tests brauchen den lokalen SQL Server und laufen deshalb nicht in Git
 
 ## Wenn das Kontingent aufgebraucht ist oder die Datenbank schläft
 
-- **Pausiert (Normalfall):** Der erste Klick auf „Live laden“ weckt die Datenbank. Die API wartet höchstens 10 s auf die Anmeldung und antwortet dann mit `503` und dem Hinweis, es in etwa einer Minute erneut zu versuchen. So kommt kein Gateway-Timeout. Das Dashboard zeigt weiter den Snapshot.
+- **Pausiert (Normalfall):** Der erste Klick auf „Live laden“ weckt die Datenbank. Die API wartet höchstens 10 s auf die Anmeldung (und insgesamt höchstens 34 s je Aufruf) und antwortet dann mit `503` und dem Hinweis, es in etwa einer Minute erneut zu versuchen. So kommt kein Gateway-Timeout (Static Web Apps brechen nach 45 s ab). Das Dashboard zeigt weiter den Snapshot.
 - **Kontingent aufgebraucht:** Die Datenbank bleibt bis zum Monatsanfang gesperrt. „Live laden“ meldet `503`, das Dashboard funktioniert mit dem Snapshot unverändert weiter. Es entstehen keine Kosten.
 
 ## Python-Version der API
