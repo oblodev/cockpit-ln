@@ -3,7 +3,6 @@ import type { ContributionMarginRow } from '../data/types';
 import {
   filterMarginRows,
   immatureMonthStarts,
-  incompleteAdData,
   marginCountries,
   marginTableRows,
   returnsImmature,
@@ -224,16 +223,3 @@ describe('immatureMonthStarts', () => {
   });
 });
 
-describe('incompleteAdData', () => {
-  it('liefert ad_data_until der ersten unvollständigen Zeile', () => {
-    const rows = [
-      cmRow(),
-      cmRow({ ad_data_complete: false, ad_data_until: '2026-11-27', sku: 'SK-9' }),
-    ];
-    expect(incompleteAdData(rows)).toBe('2026-11-27');
-  });
-
-  it('liefert null, wenn alle Zeilen vollständig sind', () => {
-    expect(incompleteAdData([cmRow()])).toBeNull();
-  });
-});

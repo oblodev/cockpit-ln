@@ -6,20 +6,15 @@
 import { useMemo } from 'react';
 import { EChart } from '../components/EChart';
 import { TOTAL_PERIOD, useDashboardData } from '../data/DashboardDataProvider';
-import { formatDate, formatEuro, formatMonthLabel, formatMonthShort, formatPercent } from '../lib/format';
-import { asFlag } from '../lib/flags';
+import { formatEuro, formatMonthLabel, formatMonthShort, formatPercent } from '../lib/format';
+import { adsAdHint } from '../lib/adDataHint';
+import { MARKETPLACES, marketplaceLabel } from '../lib/marketplaces';
 import {
   campaignHistory,
   campaignVerdict,
   campaignsByMonth,
   topAcosCampaign,
 } from '../lib/ads';
-
-const MARKETPLACES: { code: string; label: string }[] = [
-  { code: 'AMAZON', label: 'Amazon' },
-  { code: 'OTTO', label: 'Otto' },
-  { code: 'BOL', label: 'bol.com' },
-];
 
 export function AdsPage() {
   const { rows, selectedMonth, loading, loadError } = useDashboardData();
@@ -70,12 +65,11 @@ export function AdsPage() {
     [efficiency, month],
   );
 
-  const incompleteUntil = useMemo(() => {
-    for (const { adDataComplete, adDataUntil } of tacosByMp.values()) {
-      if (asFlag(adDataComplete) === false) return adDataUntil;
-    }
-    return null;
-  }, [tacosByMp]);
+  // Betroffene Marktplätze aus den Flags von rpt.v_ad_tacos (nur der gewählte Monat).
+  const adHint = useMemo(
+    () => (tacosRows && month ? adsAdHint(tacosRows.filter((row) => row.month_start === month)) : null),
+    [tacosRows, month],
+  );
 
   if (loading) return <div className="card placeholder-card">Daten werden geladen …</div>;
   if (loadError) return <div className="card placeholder-card">{loadError}</div>;
@@ -94,10 +88,9 @@ export function AdsPage() {
         <div>TACoS = Werbekosten ÷ Gesamtumsatz</div>
       </div>
 
-      {incompleteUntil && (
+      {adHint && (
         <div className="hint-box" role="status">
-          Werbedaten unvollständig: sie reichen nur bis {formatDate(incompleteUntil)}. Werbekosten,
-          ACoS und TACoS dieses Monats sind zu niedrig.
+          {adHint}
         </div>
       )}
 
@@ -203,10 +196,6 @@ export function AdsPage() {
       )}
     </>
   );
-}
-
-function marketplaceLabel(code: string): string {
-  return MARKETPLACES.find((mp) => mp.code === code)?.label ?? code;
 }
 
 function CampaignHistoryChart({

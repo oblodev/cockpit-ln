@@ -8,7 +8,6 @@ import { useMemo, useState } from 'react';
 import { EChart } from '../components/EChart';
 import { TOTAL_PERIOD, useDashboardData } from '../data/DashboardDataProvider';
 import {
-  formatDate,
   formatEuro,
   formatMonthLabel,
   formatNumber,
@@ -17,7 +16,6 @@ import {
 import {
   filterMarginRows,
   immatureMonthStarts,
-  incompleteAdData,
   marginCountries,
   marginTableRows,
   returnsImmature,
@@ -27,6 +25,7 @@ import {
   type WaterfallStep,
 } from '../lib/margin';
 import { MARKETPLACES, marketplaceLabel } from '../lib/marketplaces';
+import { marginAdHint } from '../lib/adDataHint';
 
 export function ContributionMarginPage() {
   const { rows, selectedMonth, loading, loadError } = useDashboardData();
@@ -61,7 +60,8 @@ export function ContributionMarginPage() {
   const sums = useMemo(() => sumMarginRows(filtered), [filtered]);
   const steps = useMemo(() => waterfallSteps(sums), [sums]);
   const tableRows = useMemo(() => marginTableRows(filtered), [filtered]);
-  const adDataUntil = useMemo(() => incompleteAdData(filtered), [filtered]);
+  // nur die gefilterten Zeilen: bei Filter auf Amazon oder Otto kein Hinweis
+  const adHint = useMemo(() => marginAdHint(filtered), [filtered]);
   const immatureReturns = useMemo(() => returnsImmature(filtered), [filtered]);
   // Im Gesamtzeitraum tragen die Zeilen das Reife-Flag nicht (D1c) – die
   // unreifen Monate kommen aus rpt.v_kpi_month.
@@ -108,11 +108,9 @@ export function ContributionMarginPage() {
         </label>
       </div>
 
-      {adDataUntil && (
+      {adHint && (
         <div className="hint-box" role="status">
-          Werbedaten unvollständig: sie reichen nur bis {formatDate(adDataUntil)}.
-          Werbekosten und Deckungsbeitrag der gefilterten Zeilen sind entsprechend
-          zu niedrig bzw. zu hoch.
+          {adHint}
         </div>
       )}
 

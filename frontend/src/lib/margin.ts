@@ -161,16 +161,6 @@ export function marginTableRows(rows: MarginRowBase[]): MarginTableRow[] {
     .sort((a, b) => (a.db ?? 0) - (b.db ?? 0));
 }
 
-/** ad_data_until, wenn mindestens eine gefilterte Zeile unvollständige Werbedaten hat. */
-export function incompleteAdData(
-  rows: (MarginRowBase & { ad_data_complete?: boolean | number | null; ad_data_until?: string | null })[],
-): string | null {
-  for (const row of rows) {
-    if (asFlag(row.ad_data_complete) === false) return row.ad_data_until ?? null;
-  }
-  return null;
-}
-
 /**
  * true, wenn mindestens eine gefilterte Zeile noch nicht abgereifte
  * Retouren hat (return_data_mature = false, D1c) – die Retourenquote

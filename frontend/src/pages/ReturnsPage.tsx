@@ -7,6 +7,7 @@
 import { useMemo } from 'react';
 import { useDashboardData } from '../data/DashboardDataProvider';
 import { formatNumber, formatPercent } from '../lib/format';
+import { marketplaceLabel } from '../lib/marketplaces';
 import {
   heatCellClass,
   heatmapRows,
@@ -14,12 +15,6 @@ import {
   MARKETPLACE_CODES,
   totalReasons,
 } from '../lib/returns';
-
-const MARKETPLACE_LABELS: Record<string, string> = {
-  AMAZON: 'Amazon',
-  OTTO: 'Otto',
-  BOL: 'bol.com',
-};
 
 export function ReturnsPage() {
   const { rows, loading, loadError } = useDashboardData();
@@ -69,7 +64,7 @@ export function ReturnsPage() {
             </div>
             {MARKETPLACE_CODES.map((code) => (
               <div key={code} className="card kpi-tile">
-                <div className="kpi-label">{MARKETPLACE_LABELS[code]}</div>
+                <div className="kpi-label">{marketplaceLabel(code)}</div>
                 <div className="kpi-value">–</div>
               </div>
             ))}
@@ -87,7 +82,7 @@ export function ReturnsPage() {
                   <th>SKU</th>
                   {MARKETPLACE_CODES.map((code) => (
                     <th key={code} className="num">
-                      {MARKETPLACE_LABELS[code]}
+                      {marketplaceLabel(code)}
                     </th>
                   ))}
                 </tr>

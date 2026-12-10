@@ -16,6 +16,7 @@ import {
   formatPercentSigned,
   formatPpChange,
 } from '../lib/format';
+import { overviewAdHint } from '../lib/adDataHint';
 import { asFlag } from '../lib/flags';
 import { effectiveMonth } from '../lib/period';
 import {
@@ -53,6 +54,14 @@ export function OverviewPage() {
   const prevKpi = month ? kpiByMonth.get(previousMonthStart(month)) ?? null : null;
   const tacos = month && tacosRows ? tacosForMonth(tacosRows, month) : [];
   const returnDataMature = asFlag(kpi?.return_data_mature) !== false;
+  // Welche Marktplätze unvollständige Werbedaten haben, steht je Marktplatz in rpt.v_ad_tacos.
+  const adHint =
+    asFlag(kpi?.ad_data_complete) === false
+      ? overviewAdHint(month && tacosRows ? tacosRows.filter((row) => row.month_start === month) : []) ??
+        `Werbedaten reichen nur bis ${formatDate(kpi?.ad_data_until)}. Werbekosten und TACoS (*) ` +
+          'des Monats sind dadurch zu niedrig, der Deckungsbeitrag entsprechend zu hoch. ' +
+          'Es wird nichts hochgerechnet.'
+      : null;
 
   if (loading) {
     return <div className="card placeholder-card">Daten werden geladen …</div>;
@@ -207,11 +216,9 @@ export function OverviewPage() {
         />
       </section>
 
-      {asFlag(kpi?.ad_data_complete) === false && (
+      {adHint && (
         <div className="hint-box" role="status">
-          Werbedaten unvollständig: sie reichen nur bis {formatDate(kpi?.ad_data_until)}.
-          Werbekosten und TACoS (*) dieses Monats sind zu niedrig, der Deckungsbeitrag
-          entsprechend zu hoch. Es wird nichts hochgerechnet.
+          {adHint}
         </div>
       )}
 

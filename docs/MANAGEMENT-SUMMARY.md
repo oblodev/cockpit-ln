@@ -49,7 +49,7 @@ Sieben automatische Prüfungen laufen über die Daten: 4 sind rot (bitte klären
 - **Otto, August 2026:** Der Umsatz laut Marktplatz liegt 4,2 % über dem Umsatz laut Buchhaltung. Mit der Buchhaltung klären, welche Seite fehlt.
 - **Amazon-Bestellung 302-0048593-0501621:** In der Abrechnung von Amazon fehlt die Provision. Bei Amazon nachfragen; der Betrag fehlt in der Kostenrechnung.
 - **Pfeffermühle Keramik, 17.09.2026:** 40 Stück sind ohne Verkauf aus dem Bestand verschwunden. Inventur oder Schwund prüfen.
-- **Werbedaten bol.com:** Sie reichen nur bis 27.11.2026, also 3 Tage vor dem Stichtag. Die Werbekosten für November sind deshalb etwas zu niedrig und der November-Deckungsbeitrag etwas zu hoch. Datenlieferung von bol.com nachholen.
+- **Werbedaten bol.com:** Sie reichen nur bis 27.11.2026, also 3 Tage vor dem Stichtag. Die bol.com-Werbekosten für November (und damit die gesamten Werbekosten und der TACoS) sind deshalb etwas zu niedrig und der November-Deckungsbeitrag etwas zu hoch. Datenlieferung von bol.com nachholen.
 
 **Gelb – bereits bereinigt:**
 - 3 doppelt gelieferte Bestellpositionen wurden entfernt.
