@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { DataError } from './client';
 import {
   LIVE_CONCURRENCY,
+  LIVE_SLOW_HINT_MS,
   liveNotice,
+  livePendingText,
   mergeLiveResults,
   settleWithLimit,
   totalFailureMessage,
@@ -102,6 +104,22 @@ describe('totalFailureMessage', () => {
   });
 });
 
+describe('livePendingText', () => {
+  it('nennt den Aufwach-Hinweis und den Fortschritt der Views', () => {
+    expect(livePendingText(8, 20)).toBe(
+      'Datenbank startet – kann bis zu 30 s dauern … · 8 von 20 Views geladen',
+    );
+  });
+
+  it('zeigt den Hinweis auch ohne Fortschritt (total = 0)', () => {
+    expect(livePendingText(0, 0)).toBe('Datenbank startet – kann bis zu 30 s dauern …');
+  });
+
+  it('löscht nach ~2 s (LIVE_SLOW_HINT_MS) aus, damit schnelles Laden keinen Hinweis zeigt', () => {
+    expect(LIVE_SLOW_HINT_MS).toBe(2000);
+  });
+});
+
 describe('settleWithLimit', () => {
   it(`startet höchstens ${LIVE_CONCURRENCY} Abfragen gleichzeitig und hält die Reihenfolge`, async () => {
     const items = Array.from({ length: 20 }, (_, i) => i);
@@ -125,5 +143,33 @@ describe('settleWithLimit', () => {
   it('kommt mit weniger Aufgaben als Plätzen und mit einer leeren Liste zurecht', async () => {
     expect(await settleWithLimit([1], 4, async (i) => i)).toEqual([{ status: 'fulfilled', value: 1 }]);
     expect(await settleWithLimit([], 4, async (i: number) => i)).toEqual([]);
+  });
+
+  it('meldet den Fortschritt nach jeder erledigten Aufgabe (auch bei Fehlern)', async () => {
+    const progress: number[] = [];
+    const results = await settleWithLimit(
+      [0, 1, 2, 3, 4],
+      2,
+      async (i) => {
+        if (i === 1) throw new DataError('HTTP 503');
+        return i;
+      },
+      (settled) => progress.push(settled),
+    );
+    expect(results.map((result) => result.status)).toEqual([
+      'fulfilled',
+      'rejected',
+      'fulfilled',
+      'fulfilled',
+      'fulfilled',
+    ]);
+    expect(progress).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it('läuft auch ganz ohne Fortschritt-Callback (alte Aufrufform)', async () => {
+    expect(await settleWithLimit([1, 2], 4, async (i) => i)).toEqual([
+      { status: 'fulfilled', value: 1 },
+      { status: 'fulfilled', value: 2 },
+    ]);
   });
 });

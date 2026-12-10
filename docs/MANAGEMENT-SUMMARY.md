@@ -38,7 +38,7 @@ Der fiktive Shop verkauft Küchen- und Alltagsprodukte über Amazon, Otto und bo
 ## Empfehlungen (aus dem Dashboard, Stand November 2026)
 
 1. **Brotkasten Bambus auf bol.com prüfen:** Negativer Deckungsbeitrag (−844 €) in den letzten 3 Monaten bei 29 % Retourenquote. Preis anheben oder Listung pausieren.
-2. **Trinkflasche Edelstahl 750 ml jetzt nachbestellen:** Reichweite nur noch 12 Tage, Lieferzeit 21 Tage. Ohne Bestellung droht ab 12.12.2026 ein Engpass.
+2. **Trinkflasche Edelstahl 750 ml sofort bestellen, Expresslieferung prüfen:** Reichweite nur noch 12 Tage, Lieferzeit 21 Tage: ausverkauft ab 12.12.2026. Eine normale Bestellung am Stichtag käme frühestens am 21.12.2026 – rund 9 Tage ohne Ware, jeder weitere Tag ohne Bestellung verlängert die Lücke. Sofort bestellen und Expresslieferung prüfen.
 3. **Kampagne „Thermobecher Herbst“ auf Amazon drosseln:** ACoS 51 % bei Ziel 25 %. Budget kürzen und Keywords (Suchbegriffe) prüfen.
 
 ## Können wir den Zahlen trauen?

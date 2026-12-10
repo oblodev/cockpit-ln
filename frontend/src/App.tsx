@@ -75,11 +75,27 @@ export function App() {
         <Nav items={PAGES} current={page.id} />
         <main className="main">
           <PageHeader title={page.label} question={page.question} monthMode={page.monthMode} />
+          <LiveLoadingBox />
           <LiveErrorBox />
           <div className="page-content">{page.content()}</div>
         </main>
       </div>
     </>
+  );
+}
+
+/**
+ * Hinweis, während "Live laden" länger dauert (Azure SQL wacht aus der
+ * Pause auf) – erscheint erst nach ~2 s und verschwindet mit dem Ende.
+ * aria-live="polite", damit Screenreader den Hinweis ansagen, ohne zu unterbrechen.
+ */
+function LiveLoadingBox() {
+  const { livePendingText } = useDashboardData();
+  if (!livePendingText) return null;
+  return (
+    <div className="hint-box" role="status" aria-live="polite">
+      {livePendingText}
+    </div>
   );
 }
 

@@ -89,6 +89,7 @@ def test_summary_insights_match_snapshot():
 
 @pytest.mark.parametrize("rec", rows("rpt.v_recommendations"), ids=lambda r: r["area"])
 def test_summary_quotes_the_recommendations(rec):
-    # the advice text of the view, word for word (the summary only explains "Keywords")
+    # title and advice text of the view, word for word (the summary only explains "Keywords")
+    assert f"**{rec['title']}:**" in SUMMARY
     assert rec["text"].replace("Keywords", "Keywords (Suchbegriffe)") in SUMMARY
 

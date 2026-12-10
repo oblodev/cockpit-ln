@@ -16,7 +16,15 @@ import {
   type ReactNode,
 } from 'react';
 import { DataError, loadLiveView, loadSnapshotMeta, loadSnapshotView } from './client';
-import { LIVE_CONCURRENCY, liveNotice as buildLiveNotice, mergeLiveResults, settleWithLimit, totalFailureMessage } from './liveLoad';
+import {
+  LIVE_CONCURRENCY,
+  LIVE_SLOW_HINT_MS,
+  liveNotice as buildLiveNotice,
+  livePendingText as buildLivePendingText,
+  mergeLiveResults,
+  settleWithLimit,
+  totalFailureMessage,
+} from './liveLoad';
 import type {
   AdEfficiencyRow,
   AdTacosRow,
@@ -112,6 +120,13 @@ export interface DashboardData {
   liveError: string | null;
   /** Hinweis, wenn nur ein Teil der Views live kam (Quelle 'mixed'). */
   liveNotice: string | null;
+  /**
+   * Hinweis, wenn "Live laden" länger dauert (Datenbank wacht gerade auf);
+   * null, solange der Hinweis nicht sichtbar sein soll.
+   */
+  livePendingText: string | null;
+  /** Fortschritt des laufenden Live-Ladens (geladene Views von total). */
+  liveProgress: { loaded: number; total: number } | null;
   liveLoading: boolean;
   loadLive: () => void;
   /** Verfügbare Monate (month_start), aufsteigend sortiert. */
@@ -181,6 +196,11 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
+  // true, sobald "Live laden" länger als LIVE_SLOW_HINT_MS läuft
+  const [liveSlow, setLiveSlow] = useState(false);
+  const [liveProgress, setLiveProgress] = useState<{ loaded: number; total: number } | null>(
+    null,
+  );
   const [liveLoading, setLiveLoading] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
 
@@ -221,12 +241,19 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
   const loadLive = useCallback(async () => {
     setLiveLoading(true);
     setLiveError(null);
+    setLiveProgress({ loaded: 0, total: VIEW_NAMES.length });
+    // Läuft das Laden länger als ~2 s, zeigt der Kopf einen Aufwach-Hinweis
+    // (Azure SQL wacht aus der Pause auf, das dauert 5–15 s).
+    const slowTimer = setTimeout(() => setLiveSlow(true), LIVE_SLOW_HINT_MS);
     // Der Hinweis zum gemischten Stand bleibt stehen, bis ein neuer Stand
     // da ist: Auch nach einem Totalausfall beschreibt er weiterhin die
     // sichtbaren Zeilen – der "Gemischt"-Chip hat dann keinen leeren Tooltip.
     try {
-      const results = await settleWithLimit(VIEW_NAMES, LIVE_CONCURRENCY, (view) =>
-        loadLiveView<unknown>(view),
+      const results = await settleWithLimit(
+        VIEW_NAMES,
+        LIVE_CONCURRENCY,
+        (view) => loadLiveView<unknown>(view),
+        (loaded) => setLiveProgress({ loaded, total: VIEW_NAMES.length }),
       );
       // Gescheiterte Views fallen auf den Snapshot zurück (nicht auf einen älteren Live-Stand).
       const merged = mergeLiveResults(snapshotRows, VIEW_NAMES, results);
@@ -239,6 +266,9 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
       // source ist der Stand vor dem Versuch – genau der bleibt sichtbar.
       setLiveError(totalFailureMessage(source, message));
     } finally {
+      clearTimeout(slowTimer);
+      setLiveSlow(false);
+      setLiveProgress(null);
       setLiveLoading(false);
     }
   }, [snapshotRows, source]);
@@ -255,6 +285,16 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
     }
   }, [months, selectedMonth]);
 
+  // Sichtbarer Hinweis erst, wenn das Laden länger als ~2 s läuft (liveSlow);
+  // bei schnellem Laden sieht man ihn nie.
+  const livePendingText = useMemo(
+    () =>
+      liveLoading && liveSlow
+        ? buildLivePendingText(liveProgress?.loaded ?? 0, liveProgress?.total ?? 0)
+        : null,
+    [liveLoading, liveSlow, liveProgress],
+  );
+
   const value = useMemo<DashboardData>(
     () => ({
       meta,
@@ -265,6 +305,8 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
       loadError,
       liveError,
       liveNotice,
+      livePendingText,
+      liveProgress,
       liveLoading,
       loadLive,
       months,
@@ -280,6 +322,8 @@ export function DashboardDataProvider({ children }: { children: ReactNode }) {
       loadError,
       liveError,
       liveNotice,
+      livePendingText,
+      liveProgress,
       liveLoading,
       loadLive,
       months,

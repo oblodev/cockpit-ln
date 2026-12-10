@@ -12,14 +12,28 @@ import type { ViewResponse } from './types';
 
 export const LIVE_CONCURRENCY = 4;
 
+/** Ab wann "Live laden" als langsam gilt und der Aufwach-Hinweis erscheint (ms). */
+export const LIVE_SLOW_HINT_MS = 2000;
+
+/**
+ * Hinweis während eines langen Live-Ladens (Azure SQL wacht aus der Pause auf):
+ * "Datenbank startet – kann bis zu 30 s dauern …" plus optionaler Fortschritt.
+ */
+export function livePendingText(loaded: number, total: number): string {
+  const progress = total > 0 ? ` · ${loaded} von ${total} Views geladen` : '';
+  return `Datenbank startet – kann bis zu 30 s dauern …${progress}`;
+}
+
 /** Wie Promise.allSettled, aber höchstens `limit` Aufgaben gleichzeitig; Reihenfolge wie `items`. */
 export async function settleWithLimit<T, R>(
   items: readonly T[],
   limit: number,
   task: (item: T) => Promise<R>,
+  onSettled?: (settled: number) => void,
 ): Promise<PromiseSettledResult<R>[]> {
   const results: PromiseSettledResult<R>[] = new Array(items.length);
   let next = 0;
+  let settled = 0;
   async function worker(): Promise<void> {
     while (next < items.length) {
       const index = next++;
@@ -28,6 +42,8 @@ export async function settleWithLimit<T, R>(
       } catch (reason) {
         results[index] = { status: 'rejected', reason };
       }
+      settled += 1;
+      onSettled?.(settled);
     }
   }
   const workers = Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, () => worker());

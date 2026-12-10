@@ -1,1 +1,1 @@
-{"view":"qa.v_revenue_reconciliation","generated_at":"2026-12-09T13:29:59Z","rows":[{"month_start":"2026-08-01","marketplace_code":"OTTO","marketplace_net_revenue":42023.26,"accounting_net_revenue":40341.66,"difference_amount":1681.6,"deviation":0.0417,"status":"rot"}]}
+{"view":"qa.v_revenue_reconciliation","generated_at":"2026-12-10T15:11:57Z","rows":[{"month_start":"2026-08-01","marketplace_code":"OTTO","marketplace_net_revenue":42023.26,"accounting_net_revenue":40341.66,"difference_amount":1681.6,"deviation":0.0417,"status":"rot"}]}

@@ -186,9 +186,18 @@ def test_recommendations_hit_the_built_in_insights(conn):
         "SELECT coverage_days, lead_time_days, stockout_date FROM rpt.v_stock_coverage WHERE sku = ?",
         "TF-ES-750").fetchone()
     assert (stock.sku, stock.metric_unit, stock.metric_value) == ("TF-ES-750", "Tage", coverage)
+    # coverage below lead time: a normal order cannot prevent the gap any more
     assert coverage < lead_time
-    assert stock.title == "Trinkflasche Edelstahl 750 ml jetzt nachbestellen"
-    assert stockout.strftime("%d.%m.%Y") in stock.text
+    assert stock.title == "Trinkflasche Edelstahl 750 ml sofort bestellen, Expresslieferung prüfen"
+    arrival = as_of + dt.timedelta(days=lead_time)  # normal order on the Stichtag
+    gap = (arrival - stockout).days
+    assert gap > 0
+    assert stock.text == (
+        f"Reichweite nur noch {coverage:.0f} Tage, Lieferzeit {lead_time} Tage: "
+        f"ausverkauft ab {stockout:%d.%m.%Y}. Eine normale Bestellung am Stichtag käme frühestens am "
+        f"{arrival:%d.%m.%Y} – rund {gap} Tage ohne Ware, jeder weitere Tag ohne Bestellung verlängert "
+        "die Lücke. Sofort bestellen und Expresslieferung prüfen.")
+    assert "droht" not in stock.text  # no longer "can still be prevented"
 
     assert (ads.campaign_name, ads.marketplace_code, ads.metric_unit) == ("Thermobecher Herbst", "AMAZON", "Quote")
     assert ads.metric_value > Decimal("0.25")
@@ -372,3 +381,23 @@ def test_return_reasons_total_per_marketplace_and_total(conn):
             assert r.units_returned == per_mp[(r.marketplace_code, r.reason)]
             scope = sum(v for k, v in per_mp.items() if k[0] == r.marketplace_code)
             assert r.share == _rate(r.units_returned, scope)
+
+
+def test_stock_recommendation_without_critical_sku_names_the_last_order_day(conn):
+    # No SKU with coverage below lead time (lead times shortened inside a transaction
+    # that is rolled back): the recommendation names the last day to order instead.
+    tx = get_connection(autocommit=False)
+    try:
+        cur = tx.cursor()
+        cur.execute("UPDATE dim.product SET lead_time_days = 2")
+        row = cur.execute("SELECT title, [text], sku FROM rpt.v_recommendations WHERE [rank] = 2").fetchone()
+        coverage, stockout, product = cur.execute(
+            "SELECT coverage_days, stockout_date, product_name FROM rpt.v_stock_coverage WHERE sku = ?",
+            row.sku).fetchone()
+        assert row.title == f"{product}: kleinste Reichweite"
+        assert row.text == (
+            f"Reichweite {coverage:.0f} Tage bei 2 Tagen Lieferzeit, ausverkauft voraussichtlich am "
+            f"{stockout:%d.%m.%Y}. Spätestens am {stockout - dt.timedelta(days=2):%d.%m.%Y} nachbestellen.")
+    finally:
+        tx.rollback()
+        tx.close()

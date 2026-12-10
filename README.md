@@ -73,7 +73,7 @@ Alle Kennzahlen entstehen in der Datenbank (T-SQL-Views im Schema `rpt`). Umsät
 - **TACoS** (Werbekosten im Verhältnis zum Gesamtumsatz) = Werbekosten ÷ Umsatz netto, je Monat und Marktplatz.
 - **ACoS** (Werbekosten im Verhältnis zum Umsatz, den die Werbung gebracht hat) = Werbekosten ÷ Werbeumsatz netto, je Kampagne. Ziel: 25 %.
 - **Retourenquote** = retournierte Stück ÷ verkaufte Stück. Ein Bestellmonat gilt erst 30 Tage nach Monatsende als vollständig, deshalb ist die Quote des letzten Monats (November) noch zu niedrig und entsprechend gekennzeichnet.
-- **Lagerreichweite** = Bestand am Stichtag ÷ durchschnittlicher Absatz je Tag der letzten 30 Tage. Ist die Reichweite kürzer als die Lieferzeit, droht ein Engpass.
+- **Lagerreichweite** = Bestand am Stichtag ÷ durchschnittlicher Absatz je Tag der letzten 30 Tage. Ist die Reichweite kürzer als die Lieferzeit, lässt sich ein Engpass mit einer normalen Bestellung nicht mehr verhindern: Die Ware käme erst nach dem Ausverkauf an.
 - **Soll-Ist** = (Ist − Plan) ÷ Plan, je Monat und Marktplatz, für Umsatz und Deckungsbeitrag.
 
 Alle Formeln mit Annahmen und Rechenbeispielen: [`docs/KENNZAHLEN.md`](docs/KENNZAHLEN.md).

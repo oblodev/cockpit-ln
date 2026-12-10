@@ -528,7 +528,11 @@ GO
 -- 1 Deckungsbeitrag: SKU x marketplace with the lowest contribution margin of the
 --   last 3 months (Stichtag month and the two before), with its return rate.
 -- 2 Lager: the most critical SKU - coverage below lead time first, then the
---   smallest coverage - with its stock-out date.
+--   smallest coverage - with its stock-out date. Critical (coverage < lead time):
+--   a normal order on the Stichtag arrives only at Stichtag + lead time, after the
+--   stock-out, so the text names the arrival date and the gap in days (arrival -
+--   stock-out) and asks to order at once and check express delivery. Otherwise it
+--   names the last order day (stock-out - lead time).
 -- 3 Werbung: the campaign with the highest ACoS above target in the Stichtag month.
 -- Each area falls back to its weakest row if no row breaks the rule, so there are
 -- always three rows; title and text then say so.
@@ -551,6 +555,9 @@ margin AS (
 ),
 stock AS (
     SELECT sc.sku, sc.product_name, sc.coverage_days, sc.lead_time_days, sc.stockout_date,
+           DATEADD(DAY, sc.lead_time_days, sc.as_of_date) AS earliest_arrival,
+           DATEDIFF(DAY, sc.stockout_date, DATEADD(DAY, sc.lead_time_days, sc.as_of_date)) AS gap_days,
+           DATEADD(DAY, -sc.lead_time_days, sc.stockout_date) AS last_order_date,
            CASE WHEN sc.coverage_days < sc.lead_time_days THEN 1 ELSE 0 END AS is_critical,
            ROW_NUMBER() OVER (ORDER BY CASE WHEN sc.coverage_days < sc.lead_time_days THEN 0
                                             WHEN sc.coverage_days IS NOT NULL THEN 1 ELSE 2 END,
@@ -587,15 +594,20 @@ INNER JOIN dim.marketplace AS mp ON mp.marketplace_code = m.marketplace_code
 WHERE m.rn = 1
 UNION ALL
 SELECT 2, N'Lager', s.month_start,
-       CASE WHEN st.is_critical = 1 THEN CONCAT(st.product_name, N' jetzt nachbestellen')
+       CASE WHEN st.is_critical = 1 THEN CONCAT(st.product_name, N' sofort bestellen, Expresslieferung prüfen')
             ELSE CONCAT(st.product_name, N': kleinste Reichweite') END,
        CASE WHEN st.is_critical = 1
             THEN CONCAT(N'Reichweite nur noch ', FORMAT(st.coverage_days, N'0', 'de-DE'), N' Tage, Lieferzeit ',
-                        st.lead_time_days, N' Tage. Ohne Bestellung droht ab ',
-                        FORMAT(st.stockout_date, 'dd.MM.yyyy'), N' ein Engpass.')
+                        st.lead_time_days, N' Tage: ausverkauft ab ', FORMAT(st.stockout_date, 'dd.MM.yyyy'),
+                        N'. Eine normale Bestellung am Stichtag käme frühestens am ',
+                        FORMAT(st.earliest_arrival, 'dd.MM.yyyy'), N' – rund ', st.gap_days,
+                        CASE WHEN st.gap_days = 1 THEN N' Tag' ELSE N' Tage' END,
+                        N' ohne Ware, jeder weitere Tag ohne Bestellung verlängert die Lücke. ',
+                        N'Sofort bestellen und Expresslieferung prüfen.')
             ELSE CONCAT(N'Reichweite ', FORMAT(st.coverage_days, N'0', 'de-DE'), N' Tage bei ', st.lead_time_days,
                         N' Tagen Lieferzeit, ausverkauft voraussichtlich am ',
-                        FORMAT(st.stockout_date, 'dd.MM.yyyy'), N'. Nachbestellung rechtzeitig planen.')
+                        FORMAT(st.stockout_date, 'dd.MM.yyyy'), N'. Spätestens am ',
+                        FORMAT(st.last_order_date, 'dd.MM.yyyy'), N' nachbestellen.')
        END,
        CAST(st.coverage_days AS decimal(18, 4)), N'Tage',
        st.sku, NULL, NULL

@@ -53,13 +53,13 @@ Die Bausteine einzeln (das Dashboard zeichnet daraus den Wasserfall):
 
 **Formel:** Reichweite (Tage) = Bestand am Stichtag ÷ Ø Absatz/Tag der letzten 30 Tage. Voraussichtliches Ausverkaufsdatum = Stichtag + Reichweite. Der Stichtag ist der letzte Snapshot-Tag in den Daten (30.11.2026), nicht fest codiert. Das 30-Tage-Fenster schließt den Stichtag ein (01.–30.11.2026).
 
-**Status:** `kritisch`, wenn Reichweite < Lieferzeit; `warnung`, wenn < 30 Tage; `überbestand`, wenn > 180 Tage; sonst `ok`. Ohne Absatz in den letzten 30 Tagen: `überbestand`, wenn noch Bestand da ist, sonst `unbekannt`.
+**Status:** `kritisch`, wenn Reichweite < Lieferzeit – dann ist der Engpass mit einer normalen Bestellung nicht mehr zu verhindern: Selbst bei Bestellung am Stichtag kommt die Ware frühestens am Stichtag + Lieferzeit, also rund Lieferzeit − Reichweite Tage nach dem Ausverkauf; `warnung`, wenn < 30 Tage; `überbestand`, wenn > 180 Tage; sonst `ok`. Ohne Absatz in den letzten 30 Tagen: `überbestand`, wenn noch Bestand da ist, sonst `unbekannt`.
 
 **Lagerwert zu Einkaufspreisen:** `stock_value_purchase` = Bestand am Stichtag × Einkaufspreis netto (`dim.product.purchase_price_net`), je SKU. Summe in den Demo-Daten: 215.509,15 €.
 
 **Quelle:** `rpt.v_stock_coverage` (je SKU)
 
-**Beispiel:** Trinkflasche Edelstahl 750 ml: Bestand 394, Ø 32,80 Stück/Tag, Reichweite 12,0 Tage bei 21 Tagen Lieferzeit → `kritisch`, Ausverkauf ca. 12.12.2026.
+**Beispiel:** Trinkflasche Edelstahl 750 ml: Bestand 394, Ø 32,80 Stück/Tag, Reichweite 12,0 Tage bei 21 Tagen Lieferzeit → `kritisch`, Ausverkauf ca. 12.12.2026. Eine Bestellung am Stichtag käme frühestens am 21.12.2026, rund 9 Tage zu spät.
 
 ## ACoS
 
@@ -124,12 +124,12 @@ Die Bausteine einzeln (das Dashboard zeichnet daraus den Wasserfall):
 | Rang | Bereich | Regel | Kennzahl |
 |---|---|---|---|
 | 1 | Deckungsbeitrag | SKU × Marktplatz mit dem niedrigsten Deckungsbeitrag der letzten 3 Monate (Stichtagsmonat und die zwei davor, alle Lieferländer), dazu die Retourenquote derselben Bestellungen | DB in € |
-| 2 | Lager | kritischste SKU: zuerst Reichweite kleiner als Lieferzeit, dann die kleinste Reichweite; mit Ausverkaufsdatum | Reichweite in Tagen |
+| 2 | Lager | kritischste SKU: zuerst Reichweite kleiner als Lieferzeit, dann die kleinste Reichweite; mit Ausverkaufsdatum. Kritisch: frühester Wareneingang bei Bestellung am Stichtag (Stichtag + Lieferzeit) und die Lücke in Tagen (Wareneingang − Ausverkauf), Aufforderung „sofort bestellen, Expresslieferung prüfen“. Sonst: letzter Bestelltag (Ausverkauf − Lieferzeit) | Reichweite in Tagen |
 | 3 | Werbung | Kampagne mit dem höchsten ACoS über dem Ziel (25 %) im Stichtagsmonat; endet die Werbedatei des Marktplatzes vor Monatsende, sagt der Text das | ACoS |
 
 Bricht in einem Bereich keine Zeile die Regel (kein negativer DB, keine SKU unter Lieferzeit, keine Kampagne über Ziel), steht dort die schwächste Zeile mit vorsichtigerem Titel („schwächster Deckungsbeitrag“, „kleinste Reichweite“, „im Blick behalten“). So gibt es immer drei Empfehlungen.
 
 **Beispiel (Stichtag 30.11.2026):**
 1. Brotkasten Bambus auf bol.com prüfen – Negativer Deckungsbeitrag (−844 €) in den letzten 3 Monaten bei 29 % Retourenquote.
-2. Trinkflasche Edelstahl 750 ml jetzt nachbestellen – Reichweite nur noch 12 Tage, Lieferzeit 21 Tage, Engpass ab 12.12.2026.
+2. Trinkflasche Edelstahl 750 ml sofort bestellen, Expresslieferung prüfen – Reichweite nur noch 12 Tage, Lieferzeit 21 Tage: ausverkauft ab 12.12.2026; eine normale Bestellung am Stichtag käme frühestens am 21.12.2026, rund 9 Tage ohne Ware.
 3. Kampagne „Thermobecher Herbst“ auf Amazon drosseln – ACoS 51 % bei Ziel 25 %.
